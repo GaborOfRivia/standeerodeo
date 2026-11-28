@@ -6,6 +6,7 @@ import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { loadSceneData, MOCK_GRID, MOCK_TOKENS, type GridInfo, type Token } from "@/lib/scene-data";
 
 const STANDEE_H = 1.4;
+const ORIGIN = new THREE.Vector3();
 
 function useCardTexture(token: Token) {
   return useMemo(() => {
@@ -53,16 +54,27 @@ function Standee({ token }: { token: Token }) {
 function CameraRig({ topDown, controls }: { topDown: boolean; controls: React.RefObject<OrbitImpl | null> }) {
   const { camera } = useThree();
   const target = useRef(new THREE.Vector3());
+  const animating = useRef(false);
+  // A user gesture cancels the camera animation so touch orbiting is never pulled back.
   useEffect(() => {
+    const c = controls.current;
+    if (!c) return;
+    const stop = () => { animating.current = false; };
+    c.addEventListener("start", stop);
+    return () => c.removeEventListener("start", stop);
+  }, [controls]);
+  useEffect(() => {
+    animating.current = true;
     const d = 14;
     target.current.set(...(topDown ? [0, d * 1.3, 0.001] : [0, d * Math.SQRT1_2, d * Math.SQRT1_2]) as [number, number, number]);
   }, [topDown]);
   useFrame((_, delta) => {
     const k = 1 - Math.exp(-6 * Math.min(delta, 0.05));
-    if (camera.position.distanceTo(target.current) > 0.01) {
-      camera.position.lerp(target.current, k);
-      controls.current?.update();
-    }
+    if (!animating.current) return;
+    controls.current?.target.lerp(ORIGIN, k);
+    camera.position.lerp(target.current, k);
+    controls.current?.update();
+    if (camera.position.distanceTo(target.current) < 0.01) animating.current = false;
   });
   return null;
 }
@@ -80,8 +92,8 @@ export default function StandeeScene() {
   }, []);
 
   return (
-    <div className="relative h-screen w-full bg-background" data-scene-ready={ready ? "" : undefined}>
-      <Canvas camera={{ position: [0, 10, 10], fov: 45 }} onCreated={() => requestAnimationFrame(() => setReady(true))}>
+    <div className="relative h-dvh w-full overflow-hidden bg-background" data-scene-ready={ready ? "" : undefined}>
+      <Canvas className="touch-none select-none" camera={{ position: [0, 10, 10], fov: 45 }} onCreated={() => requestAnimationFrame(() => setReady(true))}>
         <color attach="background" args={["#e9e1cf"]} />
         <hemisphereLight args={["#fff8e7", "#8a7a5c", 1.2]} />
         <directionalLight position={[5, 10, 4]} intensity={1.4} />
@@ -91,17 +103,40 @@ export default function StandeeScene() {
         </mesh>
         <Grid args={[grid.size, grid.size]} cellSize={grid.size / grid.divisions} sectionSize={5} cellColor="#7a6a4f" sectionColor="#3d3326" fadeDistance={60} position-y={0.005} />
         {tokens.map((t) => <Standee key={t.id} token={t} />)}
-        <OrbitControls ref={controls} makeDefault maxPolarAngle={Math.PI / 2.1} />
+        <OrbitControls
+          ref={controls}
+          makeDefault
+          enableDamping
+          dampingFactor={0.12}
+          rotateSpeed={0.7}
+          zoomSpeed={0.9}
+          panSpeed={0.8}
+          screenSpacePanning={false}
+          minDistance={4}
+          maxDistance={40}
+          maxPolarAngle={Math.PI / 2.1}
+          touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
+        />
         <CameraRig topDown={topDown} controls={controls} />
       </Canvas>
-      <div className="absolute left-3 top-3 flex items-center gap-2">
-        <button onClick={() => setTopDown((v) => !v)} className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm">
-          {topDown ? "Tilt" : "Top-down"}
-        </button>
-        <span className="rounded-md bg-card/80 px-2 py-1 text-xs text-muted-foreground">
-          {source === "owlbear" ? "Owlbear scene" : "Demo tokens"}
-        </span>
-      </div>
+      <span className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-card/80 px-2 py-1 text-xs text-muted-foreground">
+        {source === "owlbear" ? "Owlbear scene" : "Demo tokens"}
+      </span>
+      <button
+        type="button"
+        onClick={() => setTopDown((v) => !v)}
+        aria-label={topDown ? "Tilt" : "Top-down"}
+        aria-pressed={topDown}
+        className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] flex h-11 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground shadow-md active:scale-95 transition-transform touch-manipulation"
+      >
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          {topDown ? <path d="M3 17l9-5 9 5M3 12l9-5 9 5" /> : <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 12h16M12 4v16" /></>}
+        </svg>
+        <span className="hidden sm:inline">{topDown ? "Tilt" : "Top-down"}</span>
+      </button>
+      <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
+        Drag to orbit · Pinch to zoom · Two fingers to pan
+      </p>
     </div>
   );
 }
