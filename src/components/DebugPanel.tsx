@@ -1,0 +1,64 @@
+import { useCallback, useEffect, useState } from "react";
+import { loadDebugData, type DebugData } from "@/lib/obr-debug";
+
+export default function DebugPanel() {
+  const [data, setData] = useState<DebugData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [copied, setCopied] = useState("");
+
+  const refresh = useCallback(() => {
+    setLoading(true); setError(null);
+    loadDebugData().then(setData).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false));
+  }, []);
+  useEffect(refresh, [refresh]);
+
+  const copy = async () => {
+    if (!data?.available) return;
+    const summary = { role: data.role, grid: { dpi: data.dpi, scale: data.scale, type: data.gridType }, totalItems: data.total, groups: data.groups, items: data.relevant.slice(0, 50) };
+    try { await navigator.clipboard.writeText(JSON.stringify(summary, null, 2)); setCopied("Copied"); }
+    catch { setCopied("Copy failed"); }
+    setTimeout(() => setCopied(""), 2000);
+  };
+
+  const btn = "h-9 rounded-md px-3 text-sm font-medium disabled:opacity-50";
+  return (
+    <div className="h-full overflow-auto bg-background p-4 pt-16 text-sm text-foreground">
+      <div className="mb-4 flex flex-wrap gap-2">
+        <button type="button" onClick={refresh} disabled={loading} className={`${btn} bg-primary text-primary-foreground`}>{loading ? "Loading…" : "Refresh"}</button>
+        <button type="button" onClick={copy} disabled={!data?.available} className={`${btn} border border-input bg-card`}>Copy JSON</button>
+        {copied && <span className="self-center text-muted-foreground" role="status">{copied}</span>}
+      </div>
+      {error && <p className="text-destructive">Error: {error}</p>}
+      {data && !data.available && <p className="text-muted-foreground">Owlbear Rodeo is not available. Open this as an extension inside Owlbear to see scene data.</p>}
+      {data?.available && (
+        <>
+          <dl className="mb-6 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            <dt className="text-muted-foreground">Player role</dt><dd>{data.role}</dd>
+            <dt className="text-muted-foreground">Grid dpi</dt><dd>{data.dpi}</dd>
+            <dt className="text-muted-foreground">Grid scale</dt><dd>{data.scale}</dd>
+            <dt className="text-muted-foreground">Grid type</dt><dd>{data.gridType}</dd>
+            <dt className="text-muted-foreground">Scene items</dt><dd>{data.total}</dd>
+          </dl>
+          <h2 className="mb-2 font-semibold">Items by type and layer</h2>
+          <table className="mb-6 w-full text-left">
+            <thead className="text-muted-foreground"><tr><th>Type</th><th>Layer</th><th className="text-right">Count</th></tr></thead>
+            <tbody>{data.groups.map((g) => <tr key={`${g.type}|${g.layer}`}><td>{g.type}</td><td>{g.layer}</td><td className="text-right">{g.count}</td></tr>)}</tbody>
+          </table>
+          <h2 className="mb-2 font-semibold">Walls and fog items ({data.relevant.length})</h2>
+          {data.relevant.length === 0 ? <p className="text-muted-foreground">None.</p> : (
+            <ul className="space-y-2">
+              {data.relevant.map((i) => (
+                <li key={i.id} className="rounded-md border border-border bg-card p-2 font-mono text-xs break-all">
+                  <div>id: {i.id}</div>
+                  <div>type: {i.type} · layer: {i.layer} · zIndex: {i.zIndex}{i.points !== undefined && ` · points: ${i.points}`}</div>
+                  <div>metadata: {i.metadataKeys.length ? i.metadataKeys.join(", ") : "—"}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
