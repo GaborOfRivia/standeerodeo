@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- The 3D scene route (/) uses ssr:false; three/r3f only render client-side.
+- Owlbear data is loaded via dynamic import in src/lib/scene-data.ts with mock fallback when OBR.isAvailable is false; token height reads item metadata key "standee3d/height".
