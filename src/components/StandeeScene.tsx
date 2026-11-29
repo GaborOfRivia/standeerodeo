@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Grid, OrbitControls, Billboard, Text, Line } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
+import { ErrorDetails } from "@/components/AppErrorBoundary";
 import { loadSceneData, MOCK_GRID, MOCK_TOKENS, type GridInfo, type Token } from "@/lib/scene-data";
 
 const STANDEE_H = 1.4;
@@ -85,10 +86,22 @@ export default function StandeeScene() {
   const [source, setSource] = useState<"owlbear" | "mock">("mock");
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
+  const [initializationError, setInitializationError] = useState<unknown>(null);
   const controls = useRef<OrbitImpl | null>(null);
 
   useEffect(() => {
-    loadSceneData().then((d) => { setTokens(d.tokens); setGrid(d.grid); setSource(d.source); }).catch(() => {});
+    let active = true;
+    const initialize = async () => {
+      try {
+        const d = await loadSceneData();
+        if (!active) return;
+        setTokens(d.tokens); setGrid(d.grid); setSource(d.source);
+      } catch (error) {
+        if (active) setInitializationError(error);
+      }
+    };
+    void initialize();
+    return () => { active = false; };
   }, []);
 
   return (
@@ -119,6 +132,7 @@ export default function StandeeScene() {
         />
         <CameraRig topDown={topDown} controls={controls} />
       </Canvas>
+      {initializationError !== null && <div className="absolute inset-x-0 top-16 z-10"><ErrorDetails error={initializationError} /></div>}
       <span className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-card/80 px-2 py-1 text-xs text-muted-foreground">
         {source === "owlbear" ? "Owlbear scene" : "Demo tokens"}
       </span>

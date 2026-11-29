@@ -6,6 +6,7 @@ export type DebugData =
   | { available: true; role: string; dpi: number; scale: string; gridType: string; total: number; groups: DebugGroup[]; relevant: DebugItem[] };
 
 export async function loadDebugData(): Promise<DebugData> {
+  try {
   const { default: OBR } = await import("@owlbear-rodeo/sdk");
   if (!OBR.isAvailable) return { available: false };
   await new Promise<void>((resolve) => (OBR.isReady ? resolve() : OBR.onReady(() => resolve())));
@@ -32,4 +33,7 @@ export async function loadDebugData(): Promise<DebugData> {
   }
   const groups = [...map.values()].sort((a, b) => b.count - a.count);
   return { available: true, role, dpi, scale: scale.raw, gridType, total: items.length, groups, relevant };
+  } catch (error) {
+    throw new Error(`Owlbear initialization failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
 }

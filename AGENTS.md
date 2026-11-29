@@ -33,3 +33,4 @@ use the editor.
 - The 3D scene route (/) uses ssr:false; three/r3f only render client-side.
 - Owlbear data is loaded via dynamic import in src/lib/scene-data.ts with mock fallback when OBR.isAvailable is false; token height reads item metadata key "standee3d/height".
 - The Debug tab (src/lib/obr-debug.ts) is read-only: only OBR get* calls, never add/update/delete.
+- Keep a React error boundary around the app and scene content, with shared plain-text diagnostics for router and Owlbear failures, because router boundaries can otherwise hide render errors.

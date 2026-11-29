@@ -15,6 +15,7 @@ export const HEIGHT_KEY = "standee3d/height";
 
 /** Loads tokens and grid from Owlbear Rodeo when running as an extension, else mock data. */
 export async function loadSceneData(): Promise<{ tokens: Token[]; grid: GridInfo; source: "owlbear" | "mock" }> {
+  try {
   const { default: OBR } = await import("@owlbear-rodeo/sdk");
   if (!OBR.isAvailable) return { tokens: MOCK_TOKENS, grid: MOCK_GRID, source: "mock" };
   await new Promise<void>((resolve) => (OBR.isReady ? resolve() : OBR.onReady(() => resolve())));
@@ -36,4 +37,7 @@ export async function loadSceneData(): Promise<{ tokens: Token[]; grid: GridInfo
       return t;
     });
   return { tokens, grid: { size: 40, divisions: 40 }, source: "owlbear" };
+  } catch (error) {
+    throw new Error(`Owlbear initialization failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+  }
 }

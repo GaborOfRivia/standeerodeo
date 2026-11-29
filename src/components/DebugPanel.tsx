@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { loadDebugData, type DebugData } from "@/lib/obr-debug";
+import { ErrorDetails } from "@/components/AppErrorBoundary";
 
 export default function DebugPanel() {
   const [data, setData] = useState<DebugData | null>(null);
@@ -29,7 +30,7 @@ export default function DebugPanel() {
         <button type="button" onClick={copy} disabled={!data?.available} className={`${btn} border border-input bg-card`}>Copy JSON</button>
         {copied && <span className="self-center text-muted-foreground" role="status">{copied}</span>}
       </div>
-      {error && <p className="text-destructive">Error: {error}</p>}
+      {error && <ErrorDetails error={error} />}
       {data && !data.available && <p className="text-muted-foreground">Owlbear Rodeo is not available. Open this as an extension inside Owlbear to see scene data.</p>}
       {data?.available && (
         <>
