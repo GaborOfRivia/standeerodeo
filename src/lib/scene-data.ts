@@ -1,3 +1,6 @@
+import type { Item } from "@owlbear-rodeo/sdk";
+import OBR, { obrReady } from "@/lib/obr";
+
 export type Token = { id: string; name: string; x: number; z: number; height: number; color: string; image?: string };
 export type GridInfo = { size: number; divisions: number };
 
@@ -13,13 +16,28 @@ export const MOCK_TOKENS: Token[] = [
 const PALETTE = ["#c0392b", "#2e5aa8", "#3a7d44", "#8e44ad", "#d68910"];
 export const HEIGHT_KEY = "standee3d/height";
 
-/** Loads tokens and grid from Owlbear Rodeo when running as an extension, else mock data. */
+export type ObrScene =
+  | { available: false }
+  | { available: true; role: string; dpi: number; scale: string; gridType: string; items: Item[] };
+
+/** Single read path for Owlbear scene data, shared by the 3D and Debug tabs. Read-only. Throws on failure. */
+export async function readObrScene(): Promise<ObrScene> {
+  if (!(await obrReady())) return { available: false };
+  const [role, dpi, scale, gridType, items] = await Promise.all([
+    OBR.player.getRole(),
+    OBR.scene.grid.getDpi(),
+    OBR.scene.grid.getScale(),
+    OBR.scene.grid.getType(),
+    OBR.scene.items.getItems(),
+  ]);
+  return { available: true, role, dpi, scale: scale.raw, gridType, items };
+}
+
+/** Tokens and grid for the 3D view; mock data only when not inside Owlbear. Errors propagate. */
 export async function loadSceneData(): Promise<{ tokens: Token[]; grid: GridInfo; source: "owlbear" | "mock" }> {
-  const { default: OBR } = await import("@owlbear-rodeo/sdk");
-  if (!OBR.isAvailable) return { tokens: MOCK_TOKENS, grid: MOCK_GRID, source: "mock" };
-  await new Promise<void>((resolve) => (OBR.isReady ? resolve() : OBR.onReady(() => resolve())));
-  const [items, dpi] = await Promise.all([OBR.scene.items.getItems(), OBR.scene.grid.getDpi()]);
-  const tokens: Token[] = items
+  const s = await readObrScene();
+  if (!s.available) return { tokens: MOCK_TOKENS, grid: MOCK_GRID, source: "mock" };
+  const tokens: Token[] = s.items
     .filter((i) => i.layer === "CHARACTER" || i.layer === "MOUNT")
     .map((i, idx) => {
       const img = (i as { image?: { url?: string } }).image;
@@ -27,8 +45,8 @@ export async function loadSceneData(): Promise<{ tokens: Token[]; grid: GridInfo
       const t: Token = {
         id: i.id,
         name: i.name,
-        x: i.position.x / dpi,
-        z: i.position.y / dpi,
+        x: i.position.x / s.dpi,
+        z: i.position.y / s.dpi,
         height: Number.isFinite(h) ? h : 0,
         color: PALETTE[idx % PALETTE.length] ?? "#888",
       };

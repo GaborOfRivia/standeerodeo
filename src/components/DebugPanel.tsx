@@ -3,13 +3,16 @@ import { loadDebugData, type DebugData } from "@/lib/obr-debug";
 
 export default function DebugPanel() {
   const [data, setData] = useState<DebugData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; stack?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState("");
 
   const refresh = useCallback(() => {
     setLoading(true); setError(null);
-    loadDebugData().then(setData).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false));
+    loadDebugData().then(setData).catch((e: unknown) => {
+      console.error("Debug tab: failed to read Owlbear scene", e);
+      setError(e instanceof Error ? { message: e.message, ...(e.stack ? { stack: e.stack } : {}) } : { message: String(e) });
+    }).finally(() => setLoading(false));
   }, []);
   useEffect(refresh, [refresh]);
 
@@ -29,7 +32,12 @@ export default function DebugPanel() {
         <button type="button" onClick={copy} disabled={!data?.available} className={`${btn} border border-input bg-card`}>Copy JSON</button>
         {copied && <span className="self-center text-muted-foreground" role="status">{copied}</span>}
       </div>
-      {error && <p className="text-destructive">Error: {error}</p>}
+      {error && (
+        <div role="alert" className="mb-4 text-destructive">
+          <p>Error: {error.message}</p>
+          {error.stack && <pre className="mt-2 whitespace-pre-wrap break-all font-mono text-xs">{error.stack}</pre>}
+        </div>
+      )}
       {data && !data.available && <p className="text-muted-foreground">Owlbear Rodeo is not available. Open this as an extension inside Owlbear to see scene data.</p>}
       {data?.available && (
         <>
