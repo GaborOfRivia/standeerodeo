@@ -85,15 +85,10 @@ export default function StandeeScene() {
   const [source, setSource] = useState<"owlbear" | "mock">("mock");
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const controls = useRef<OrbitImpl | null>(null);
 
   useEffect(() => {
-    loadSceneData().then((d) => { setTokens(d.tokens); setGrid(d.grid); setSource(d.source); }).catch((e: unknown) => {
-      console.error("3D tab: failed to read Owlbear scene", e);
-      setTokens([]);
-      setLoadError(e instanceof Error ? e.message : String(e));
-    });
+    loadSceneData().then((d) => { setTokens(d.tokens); setGrid(d.grid); setSource(d.source); }).catch(() => {});
   }, []);
 
   return (
@@ -125,13 +120,8 @@ export default function StandeeScene() {
         <CameraRig topDown={topDown} controls={controls} />
       </Canvas>
       <span className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-card/80 px-2 py-1 text-xs text-muted-foreground">
-        {source === "owlbear" ? "Owlbear scene" : loadError ? "Owlbear failed" : "Demo tokens"}
+        {source === "owlbear" ? "Owlbear scene" : "Demo tokens"}
       </span>
-      {loadError && (
-        <p role="alert" className="absolute inset-x-3 top-16 mx-auto max-w-md rounded-md bg-destructive px-3 py-2 text-xs text-destructive-foreground shadow-md">
-          Couldn't read the Owlbear scene: {loadError}
-        </p>
-      )}
       <button
         type="button"
         onClick={() => setTopDown((v) => !v)}

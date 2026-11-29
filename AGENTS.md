@@ -31,6 +31,5 @@ use the editor.
 
 ## Project rules
 - The 3D scene route (/) uses ssr:false; three/r3f only render client-side.
+- Owlbear data is loaded via dynamic import in src/lib/scene-data.ts with mock fallback when OBR.isAvailable is false; token height reads item metadata key "standee3d/height".
 - The Debug tab (src/lib/obr-debug.ts) is read-only: only OBR get* calls, never add/update/delete.
-- Owlbear SDK is imported statically only in src/lib/obr.ts; both tabs read via readObrScene() in src/lib/scene-data.ts, and failures are shown on screen (no silent mock fallback). Why: dynamic import broke the SDK and hid errors.
-- vite.config aliases `events` to the npm package: the SDK's EventEmitter otherwise resolves to Vite's empty builtin stub.

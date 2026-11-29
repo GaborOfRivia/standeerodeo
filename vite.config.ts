@@ -10,12 +10,6 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 export default defineConfig({
-  // The Owlbear SDK imports EventEmitter from "events"; force the npm polyfill so the browser
-  // build doesn't swap in Vite's empty node-builtin stub ("Class extends value undefined").
-  vite: {
-    resolve: { alias: { events: "events/" } },
-    optimizeDeps: { include: ["@owlbear-rodeo/sdk", "events"] },
-  },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
