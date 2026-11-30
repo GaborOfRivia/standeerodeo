@@ -1,4 +1,3 @@
-- [x] Add app-wide plain-text error details with component stack and copying.
-- [x] Catch and display Owlbear initialization failures without changing the scene.
-- [x] Verify error reporting.
-- [x] Request republishing.
+- [x] Check stable SDK version, dependency consistency, loading settings, and circular imports.
+- [x] Centralize the static SDK import, fix EventEmitter resolution, and enable source maps.
+- [x] Preserve full initialization stacks in the existing error panel and verify the changes.

@@ -3,7 +3,9 @@ import { Button } from "@/components/ui/button";
 
 export function ErrorDetails({ error, componentStack = "" }: { error: unknown; componentStack?: string }) {
   const [copyStatus, setCopyStatus] = useState("");
-  const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  const message = error instanceof Error
+    ? `${error.stack ?? `${error.name}: ${error.message}`}${error.cause instanceof Error ? `\n\nCaused by:\n${error.cause.stack ?? error.cause.message}` : ""}`
+    : String(error);
   const details = `${message}\n\nComponent stack:\n${componentStack || "Not available"}`;
   const copy = async () => {
     try {

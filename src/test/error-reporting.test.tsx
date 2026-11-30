@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AppErrorBoundary } from "@/components/AppErrorBoundary";
+import { AppErrorBoundary, ErrorDetails } from "@/components/AppErrorBoundary";
 import { loadSceneData, MOCK_TOKENS } from "@/lib/scene-data";
 import { loadDebugData } from "@/lib/obr-debug";
 
@@ -41,6 +41,20 @@ describe("Error reporting", () => {
   it("preserves the scene initialization failure for on-screen reporting", async () => {
     obr.getItems.mockRejectedValue(new Error("Scene access denied"));
     await expect(loadSceneData()).rejects.toThrow("Owlbear initialization failed: Scene access denied");
+  });
+
+  it("copies the full initialization stack and the original cause stack", async () => {
+    const cause = new Error("EventEmitter unavailable");
+    cause.stack = "Error: EventEmitter unavailable\n    at MessageBus (sdk.js:4:1)";
+    const error = new Error("Owlbear initialization failed", { cause });
+    error.stack = "Error: Owlbear initialization failed\n    at loadSceneData (scene-data.ts:19:1)";
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    const view = render(<ErrorDetails error={error} />);
+    fireEvent.click(view.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(writeText.mock.calls[0]?.[0]).toContain(error.stack);
+    expect(writeText.mock.calls[0]?.[0]).toContain(cause.stack);
   });
 
   it("preserves the read-only debug initialization failure for on-screen reporting", async () => {

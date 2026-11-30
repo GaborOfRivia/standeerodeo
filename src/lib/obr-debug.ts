@@ -7,7 +7,7 @@ export type DebugData =
 
 export async function loadDebugData(): Promise<DebugData> {
   try {
-  const { default: OBR } = await import("@owlbear-rodeo/sdk");
+  const { default: OBR } = await import("./obr-sdk");
   if (!OBR.isAvailable) return { available: false };
   await new Promise<void>((resolve) => (OBR.isReady ? resolve() : OBR.onReady(() => resolve())));
   const [role, dpi, scale, gridType, items] = await Promise.all([

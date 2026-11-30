@@ -4,13 +4,13 @@ import { ErrorDetails } from "@/components/AppErrorBoundary";
 
 export default function DebugPanel() {
   const [data, setData] = useState<DebugData | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState("");
 
   const refresh = useCallback(() => {
     setLoading(true); setError(null);
-    loadDebugData().then(setData).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false));
+    loadDebugData().then(setData).catch((e: unknown) => setError(e)).finally(() => setLoading(false));
   }, []);
   useEffect(refresh, [refresh]);
 
@@ -30,7 +30,7 @@ export default function DebugPanel() {
         <button type="button" onClick={copy} disabled={!data?.available} className={`${btn} border border-input bg-card`}>Copy JSON</button>
         {copied && <span className="self-center text-muted-foreground" role="status">{copied}</span>}
       </div>
-      {error && <ErrorDetails error={error} />}
+      {error !== null && <ErrorDetails error={error} />}
       {data && !data.available && <p className="text-muted-foreground">Owlbear Rodeo is not available. Open this as an extension inside Owlbear to see scene data.</p>}
       {data?.available && (
         <>

@@ -10,6 +10,11 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 export default defineConfig({
+  vite: {
+    // The SDK extends EventEmitter; use its browser package, not a Node builtin stub.
+    resolve: { alias: { events: "events/" } },
+    build: { sourcemap: true },
+  },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
