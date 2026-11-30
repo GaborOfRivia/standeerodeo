@@ -4,43 +4,90 @@ import { Grid, OrbitControls, Billboard, Text, Line } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
-import { loadSceneData, MOCK_GRID, MOCK_TOKENS, type GridInfo, type Token } from "@/lib/scene-data";
+import {
+  FEET_PER_CELL,
+  MOCK_GRID,
+  MOCK_TOKENS,
+  subscribeSceneData,
+  type GridInfo,
+  type MapFloor,
+  type Token,
+} from "@/lib/scene-data";
 
 const STANDEE_H = 1.4;
-const ORIGIN = new THREE.Vector3();
+const CARD_ASPECT = 256 / 360;
 
-function useCardTexture(token: Token) {
-  return useMemo(() => {
+function useCardTexture(name: string, color: string, image?: string) {
+  const [aspect, setAspect] = useState(CARD_ASPECT);
+  const texture = useMemo(() => {
     const c = document.createElement("canvas");
-    c.width = 256; c.height = 360;
+    c.width = 256;
+    c.height = 360;
     const g = c.getContext("2d")!;
-    g.fillStyle = "#f4ead5"; g.fillRect(0, 0, 256, 360);
-    g.fillStyle = token.color; g.beginPath(); g.arc(128, 140, 90, 0, Math.PI * 2); g.fill();
-    g.fillStyle = "#f4ead5"; g.font = "bold 110px serif"; g.textAlign = "center"; g.textBaseline = "middle";
-    g.fillText(token.name.charAt(0), 128, 145);
-    g.fillStyle = "#2b2118"; g.font = "bold 34px serif"; g.fillText(token.name.slice(0, 12), 128, 300);
-    g.strokeStyle = "#2b2118"; g.lineWidth = 8; g.strokeRect(4, 4, 248, 352);
+    g.fillStyle = "#f4ead5";
+    g.fillRect(0, 0, 256, 360);
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(128, 140, 90, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#f4ead5";
+    g.font = "bold 110px serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(name.charAt(0), 128, 145);
+    g.fillStyle = "#2b2118";
+    g.font = "bold 34px serif";
+    g.fillText(name.slice(0, 12), 128, 300);
+    g.strokeStyle = "#2b2118";
+    g.lineWidth = 8;
+    g.strokeRect(4, 4, 248, 352);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    if (token.image) new THREE.TextureLoader().load(token.image, (img) => { (t as THREE.Texture).image = img.image; t.needsUpdate = true; });
     return t;
-  }, [token]);
+  }, [name, color]);
+
+  useEffect(() => {
+    setAspect(CARD_ASPECT);
+    if (!image) return () => { texture.dispose(); };
+    let cancelled = false;
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin("anonymous");
+    loader.load(image, (loaded) => {
+      if (cancelled) {
+        loaded.dispose();
+        return;
+      }
+      const img = loaded.image as { width?: number; height?: number } | undefined;
+      if (img?.width && img?.height) {
+        setAspect(Math.min(1.6, Math.max(0.5, img.width / img.height)));
+      }
+      (texture as THREE.Texture).image = loaded.image;
+      texture.needsUpdate = true;
+    });
+    return () => {
+      cancelled = true;
+      texture.dispose();
+    };
+  }, [texture, image]);
+
+  return { texture, aspect };
 }
 
 function Standee({ token }: { token: Token }) {
-  const tex = useCardTexture(token);
-  const w = STANDEE_H * (256 / 360);
+  const { texture, aspect } = useCardTexture(token.name, token.color, token.image);
+  const w = STANDEE_H * aspect;
+  const elevation = token.height / FEET_PER_CELL;
   return (
     <group position={[token.x, 0, token.z]}>
       <mesh rotation-x={-Math.PI / 2} position-y={0.01}>
         <circleGeometry args={[0.35, 24]} />
         <meshBasicMaterial color="#000" transparent opacity={0.35} />
       </mesh>
-      {token.height > 0 && <Line points={[[0, 0.01, 0], [0, token.height, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
-      <Billboard position-y={token.height + STANDEE_H / 2} lockX lockZ>
+      {token.height > 0 && <Line points={[[0, 0.01, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
+      <Billboard position-y={elevation + STANDEE_H / 2} lockX lockZ>
         <mesh>
           <planeGeometry args={[w, STANDEE_H]} />
-          <meshStandardMaterial map={tex} side={THREE.DoubleSide} roughness={0.9} />
+          <meshStandardMaterial map={texture} transparent alphaTest={0.1} side={THREE.DoubleSide} roughness={0.9} />
         </mesh>
         {token.height > 0 && (
           <Text position={[0, STANDEE_H / 2 + 0.2, 0]} fontSize={0.22} color="#2b2118" outlineWidth={0.02} outlineColor="#f4ead5">
@@ -52,10 +99,65 @@ function Standee({ token }: { token: Token }) {
   );
 }
 
-function CameraRig({ topDown, controls }: { topDown: boolean; controls: React.RefObject<OrbitImpl | null> }) {
+function MapFloorPlane({ map, y }: { map: MapFloor; y: number }) {
+  const [texture, setTexture] = useState<THREE.Texture | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin("anonymous");
+    loader.load(map.url, (loaded) => {
+      if (cancelled) {
+        loaded.dispose();
+        return;
+      }
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      setTexture((prev) => {
+        prev?.dispose();
+        return loaded;
+      });
+    });
+    return () => {
+      cancelled = true;
+      setTexture((prev) => {
+        prev?.dispose();
+        return null;
+      });
+    };
+  }, [map.url]);
+
+  return (
+    <group position={[map.x, y, map.z]} rotation-y={-THREE.MathUtils.degToRad(map.rotationDeg)}>
+      <group scale={[map.scaleX, 1, map.scaleY]}>
+        <mesh position={[map.offsetX, 0, map.offsetZ]} rotation-x={-Math.PI / 2}>
+          <planeGeometry args={[map.width, map.height]} />
+          {texture ? (
+            <meshStandardMaterial map={texture} transparent side={THREE.DoubleSide} roughness={1} />
+          ) : (
+            <meshStandardMaterial color="#cfc3a6" side={THREE.DoubleSide} roughness={1} />
+          )}
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+function CameraRig({
+  topDown,
+  controls,
+  focusCenter,
+  source,
+}: {
+  topDown: boolean;
+  controls: React.RefObject<OrbitImpl | null>;
+  focusCenter: [number, number, number];
+  source: "owlbear" | "mock";
+}) {
   const { camera } = useThree();
-  const target = useRef(new THREE.Vector3());
+  const desiredTarget = useRef(new THREE.Vector3(...focusCenter));
+  const desiredCamera = useRef(new THREE.Vector3());
   const animating = useRef(false);
+  const framedLive = useRef(false);
   // A user gesture cancels the camera animation so touch orbiting is never pulled back.
   useEffect(() => {
     const c = controls.current;
@@ -64,45 +166,74 @@ function CameraRig({ topDown, controls }: { topDown: boolean; controls: React.Re
     c.addEventListener("start", stop);
     return () => c.removeEventListener("start", stop);
   }, [controls]);
+
   useEffect(() => {
+    const currentTarget = controls.current?.target ?? desiredTarget.current;
+    if (source === "owlbear" && !framedLive.current) {
+      framedLive.current = true;
+      desiredTarget.current.set(...focusCenter);
+    } else if (source === "mock") {
+      framedLive.current = false;
+      desiredTarget.current.set(...focusCenter);
+    } else {
+      desiredTarget.current.copy(currentTarget);
+    }
     animating.current = true;
     const d = 14;
-    target.current.set(...(topDown ? [0, d * 1.3, 0.001] : [0, d * Math.SQRT1_2, d * Math.SQRT1_2]) as [number, number, number]);
-  }, [topDown]);
+    const offset = topDown ? [0, d * 1.3, 0.001] : [0, d * Math.SQRT1_2, d * Math.SQRT1_2];
+    desiredCamera.current.set(
+      desiredTarget.current.x + (offset[0] ?? 0),
+      desiredTarget.current.y + (offset[1] ?? 0),
+      desiredTarget.current.z + (offset[2] ?? 0),
+    );
+  }, [topDown, source, focusCenter, controls]);
+
   useFrame((_, delta) => {
     const k = 1 - Math.exp(-6 * Math.min(delta, 0.05));
     if (!animating.current) return;
-    controls.current?.target.lerp(ORIGIN, k);
-    camera.position.lerp(target.current, k);
+    controls.current?.target.lerp(desiredTarget.current, k);
+    camera.position.lerp(desiredCamera.current, k);
     controls.current?.update();
-    if (camera.position.distanceTo(target.current) < 0.01) animating.current = false;
+    if (camera.position.distanceTo(desiredCamera.current) < 0.01) animating.current = false;
   });
   return null;
 }
 
 export default function StandeeScene() {
   const [tokens, setTokens] = useState<Token[]>(MOCK_TOKENS);
+  const [maps, setMaps] = useState<MapFloor[]>([]);
   const [grid, setGrid] = useState<GridInfo>(MOCK_GRID);
   const [source, setSource] = useState<"owlbear" | "mock">("mock");
+  const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
   const [initializationError, setInitializationError] = useState<unknown>(null);
   const controls = useRef<OrbitImpl | null>(null);
 
   useEffect(() => {
-    let active = true;
-    const initialize = async () => {
-      try {
-        const d = await loadSceneData();
-        if (!active) return;
-        setTokens(d.tokens); setGrid(d.grid); setSource(d.source);
-      } catch (error) {
-        if (active) setInitializationError(error);
-      }
-    };
-    void initialize();
-    return () => { active = false; };
+    return subscribeSceneData(
+      (d) => {
+        setTokens(d.tokens);
+        setMaps(d.maps);
+        setGrid(d.grid);
+        setSource(d.source);
+        if (d.reason) setDemoReason(d.reason);
+        setInitializationError(null);
+      },
+      (error) => setInitializationError(error),
+    );
   }, []);
+
+  const gridCenterX = grid.centerX ?? 0;
+  const gridCenterZ = grid.centerZ ?? 0;
+  const focusCenter = useMemo<[number, number, number]>(
+    () => [gridCenterX, 0, gridCenterZ],
+    [gridCenterX, gridCenterZ],
+  );
+  const gridY = maps.length > 0 ? maps.length * 0.001 + 0.003 : 0.005;
+  const chipLabel = source === "owlbear"
+    ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
+    : `Demo tokens — ${initializationError !== null ? "Owlbear initialization failed" : demoReason}`;
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-background" data-scene-ready={ready ? "" : undefined}>
@@ -110,11 +241,23 @@ export default function StandeeScene() {
         <color attach="background" args={["#e9e1cf"]} />
         <hemisphereLight args={["#fff8e7", "#8a7a5c", 1.2]} />
         <directionalLight position={[5, 10, 4]} intensity={1.4} />
-        <mesh rotation-x={-Math.PI / 2}>
-          <planeGeometry args={[grid.size, grid.size]} />
-          <meshStandardMaterial color="#cfc3a6" roughness={1} />
-        </mesh>
-        <Grid args={[grid.size, grid.size]} cellSize={grid.size / grid.divisions} sectionSize={5} cellColor="#7a6a4f" sectionColor="#3d3326" fadeDistance={60} position-y={0.005} />
+        {maps.length === 0 ? (
+          <mesh rotation-x={-Math.PI / 2} position={[gridCenterX, 0, gridCenterZ]}>
+            <planeGeometry args={[grid.size, grid.size]} />
+            <meshStandardMaterial color="#cfc3a6" roughness={1} />
+          </mesh>
+        ) : (
+          maps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={idx * 0.001} />)
+        )}
+        <Grid
+          args={[grid.size, grid.size]}
+          cellSize={grid.size / grid.divisions}
+          sectionSize={5}
+          cellColor="#7a6a4f"
+          sectionColor="#3d3326"
+          fadeDistance={Math.max(60, grid.size * 1.5)}
+          position={[gridCenterX, gridY, gridCenterZ]}
+        />
         {tokens.map((t) => <Standee key={t.id} token={t} />)}
         <OrbitControls
           ref={controls}
@@ -126,15 +269,15 @@ export default function StandeeScene() {
           panSpeed={0.8}
           screenSpacePanning={false}
           minDistance={4}
-          maxDistance={40}
+          maxDistance={Math.max(40, grid.size * 1.5)}
           maxPolarAngle={Math.PI / 2.1}
           touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
         />
-        <CameraRig topDown={topDown} controls={controls} />
+        <CameraRig topDown={topDown} controls={controls} focusCenter={focusCenter} source={source} />
       </Canvas>
       {initializationError !== null && <div className="absolute inset-x-0 top-16 z-10"><ErrorDetails error={initializationError} /></div>}
       <span className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-card/80 px-2 py-1 text-xs text-muted-foreground">
-        {source === "owlbear" ? "Owlbear scene" : "Demo tokens"}
+        {chipLabel}
       </span>
       <button
         type="button"

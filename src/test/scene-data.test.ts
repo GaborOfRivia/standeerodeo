@@ -1,0 +1,236 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildSceneFromItems, loadSceneData, MOCK_TOKENS, subscribeSceneData, type SceneData } from "@/lib/scene-data";
+import type { Image, Item } from "@owlbear-rodeo/sdk";
+
+const obr = vi.hoisted(() => ({
+  isAvailable: true,
+  isReady: true,
+  sceneReady: true,
+  dpi: 150,
+  items: [] as Item[],
+  readyListeners: new Set<(ready: boolean) => void>(),
+  itemsListeners: new Set<(items: Item[]) => void>(),
+}));
+
+vi.mock("@owlbear-rodeo/sdk", () => ({
+  default: {
+    get isAvailable() {
+      return obr.isAvailable;
+    },
+    get isReady() {
+      return obr.isReady;
+    },
+    onReady: (cb: () => void) => cb(),
+    scene: {
+      isReady: () => Promise.resolve(obr.sceneReady),
+      onReadyChange: (cb: (ready: boolean) => void) => {
+        obr.readyListeners.add(cb);
+        return () => obr.readyListeners.delete(cb);
+      },
+      items: {
+        getItems: () => Promise.resolve(obr.items),
+        onChange: (cb: (items: Item[]) => void) => {
+          obr.itemsListeners.add(cb);
+          return () => obr.itemsListeners.delete(cb);
+        },
+      },
+      grid: {
+        getDpi: () => Promise.resolve(obr.dpi),
+      },
+    },
+  },
+}));
+
+function makeImageItem(overrides: Partial<Image> = {}): Image {
+  return {
+    id: "img-1",
+    type: "IMAGE",
+    name: "Hero",
+    visible: true,
+    locked: false,
+    createdUserId: "u1",
+    zIndex: 0,
+    lastModified: "",
+    lastModifiedUserId: "u1",
+    position: { x: 300, y: -150 },
+    rotation: 0,
+    scale: { x: 1, y: 1 },
+    metadata: {},
+    layer: "CHARACTER",
+    image: { width: 150, height: 150, mime: "image/png", url: "https://example.com/hero.png" },
+    grid: { dpi: 150, offset: { x: 75, y: 75 } },
+    text: {
+      plainText: "",
+      richText: [],
+      type: "PLAIN",
+      width: "AUTO",
+      height: "AUTO",
+      style: {
+        fillColor: "#000",
+        fillOpacity: 1,
+        strokeColor: "#000",
+        strokeOpacity: 1,
+        strokeWidth: 0,
+        textAlign: "CENTER",
+        textAlignVertical: "MIDDLE",
+        fontFamily: "sans-serif",
+        fontSize: 16,
+        fontWeight: 400,
+        lineHeight: 1.2,
+        padding: 0,
+      },
+    },
+    textItemType: "LABEL",
+    ...overrides,
+  };
+}
+
+afterEach(() => {
+  obr.isAvailable = true;
+  obr.isReady = true;
+  obr.sceneReady = true;
+  obr.dpi = 150;
+  obr.items = [];
+  obr.readyListeners.clear();
+  obr.itemsListeners.clear();
+});
+
+describe("scene-data", () => {
+  it("converts CHARACTER, MOUNT, and PROP IMAGE items and ignores other layers/types", () => {
+    const items: Item[] = [
+      makeImageItem({
+        id: "char-1",
+        layer: "CHARACTER",
+        name: "Fighter",
+        position: { x: 300, y: 150 },
+        metadata: { "standee/height": 15 },
+      }),
+      makeImageItem({
+        id: "mount-1",
+        layer: "MOUNT",
+        name: "",
+        text: { ...makeImageItem().text, plainText: "Griffon" },
+        position: { x: -150, y: 450 },
+      }),
+      makeImageItem({
+        id: "prop-1",
+        layer: "PROP",
+        name: "Barrel",
+        position: { x: 0, y: 0 },
+      }),
+      makeImageItem({
+        id: "note-1",
+        layer: "NOTE",
+        name: "Ignored Note Image",
+      }),
+      {
+        ...makeImageItem({ id: "shape-1", layer: "CHARACTER" }),
+        type: "SHAPE",
+      } as unknown as Item,
+    ];
+
+    const scene = buildSceneFromItems(items, 150);
+    expect(scene.source).toBe("owlbear");
+    expect(scene.tokens).toHaveLength(3);
+    expect(scene.tokens[0]).toMatchObject({
+      id: "char-1",
+      name: "Fighter",
+      x: 2,
+      z: 1,
+      height: 15,
+      image: "https://example.com/hero.png",
+    });
+    expect(scene.tokens[1]).toMatchObject({
+      id: "mount-1",
+      name: "Griffon",
+      x: -1,
+      z: 3,
+      height: 0,
+    });
+    expect(scene.tokens[2]).toMatchObject({
+      id: "prop-1",
+      name: "Barrel",
+      x: 0,
+      z: 0,
+      height: 0,
+    });
+  });
+
+  it("extracts MAP IMAGE floor plane with position, scale, rotation, dimensions, and item.grid.dpi", () => {
+    const mapItem = makeImageItem({
+      id: "map-1",
+      layer: "MAP",
+      name: "Dungeon",
+      position: { x: 300, y: 600 },
+      scale: { x: 2, y: 1.5 },
+      rotation: 90,
+      image: { width: 1000, height: 800, mime: "image/webp", url: "https://example.com/map.webp" },
+      grid: { dpi: 100, offset: { x: 500, y: 400 } },
+    });
+
+    const scene = buildSceneFromItems([mapItem], 150);
+    expect(scene.tokens).toHaveLength(0);
+    expect(scene.maps).toEqual([
+      {
+        id: "map-1",
+        url: "https://example.com/map.webp",
+        x: 2,
+        z: 4,
+        width: 10,
+        height: 8,
+        offsetX: 0,
+        offsetZ: 0,
+        scaleX: 2,
+        scaleY: 1.5,
+        rotationDeg: 90,
+      },
+    ]);
+  });
+
+  it("waits for OBR.scene.isReady() and updates live on OBR.scene.items.onChange", async () => {
+    obr.sceneReady = false;
+    obr.items = [makeImageItem({ id: "t1", name: "Rogue", position: { x: 150, y: 150 } })];
+
+    const updates: SceneData[] = [];
+    const errors: unknown[] = [];
+    const unsub = subscribeSceneData(
+      (data) => updates.push(data),
+      (err) => errors.push(err),
+    );
+
+    await vi.waitFor(() => {
+      expect(updates.at(-1)?.reason).toBe("waiting for Owlbear scene");
+    });
+    expect(updates.at(-1)?.source).toBe("mock");
+
+    obr.sceneReady = true;
+    for (const cb of obr.readyListeners) cb(true);
+
+    await vi.waitFor(() => {
+      expect(updates.at(-1)?.source).toBe("owlbear");
+    });
+    expect(updates.at(-1)?.tokens.map((t) => t.name)).toEqual(["Rogue"]);
+
+    const nextItems = [
+      makeImageItem({ id: "t1", name: "Rogue", position: { x: 450, y: 300 } }),
+      makeImageItem({ id: "t2", name: "Cleric", position: { x: 0, y: 0 } }),
+    ];
+    for (const cb of obr.itemsListeners) cb(nextItems);
+
+    expect(updates.at(-1)?.tokens).toHaveLength(2);
+    expect(updates.at(-1)?.tokens[0]).toMatchObject({ x: 3, z: 2 });
+    expect(errors).toEqual([]);
+
+    unsub();
+    expect(obr.readyListeners.size).toBe(0);
+    expect(obr.itemsListeners.size).toBe(0);
+  });
+
+  it("explains why demo data is used when OBR is unavailable", async () => {
+    obr.isAvailable = false;
+    const data = await loadSceneData();
+    expect(data.source).toBe("mock");
+    expect(data.tokens).toEqual(MOCK_TOKENS);
+    expect(data.reason).toBe("Owlbear Rodeo not detected");
+  });
+});
