@@ -7,12 +7,28 @@
 // the build fails. Never add compression (compressPublicAssets, vite-plugin-compression):
 // hosting already compresses at the edge.
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
+import { createRequire } from "node:module";
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+
+const browserEvents = createRequire(import.meta.url).resolve("events/");
 
 export default defineConfig({
   vite: {
-    // The SDK extends EventEmitter; use its browser package, not a Node builtin stub.
+    // The SDK extends EventEmitter; Nitro's unenv preset aliases `events` to `node:events`,
+    // which Vite externalizes to `{}` in client builds, so force the browser `events` package.
     resolve: { alias: { events: "events/" } },
+    plugins: [
+      {
+        name: "browser-events",
+        enforce: "pre",
+        resolveId(id) {
+          if (this.environment?.config.consumer === "client" && (id === "events" || id === "node:events")) {
+            return browserEvents;
+          }
+          return undefined;
+        },
+      },
+    ],
     build: { sourcemap: true },
   },
   tanstackStart: {
