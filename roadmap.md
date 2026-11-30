@@ -1,4 +1,4 @@
 - [x] Add app-wide plain-text error details with component stack and copying.
 - [x] Catch and display Owlbear initialization failures without changing the scene.
 - [x] Verify error reporting.
-- [ ] Request republishing.
+- [x] Request republishing.
