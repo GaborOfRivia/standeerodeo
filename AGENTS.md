@@ -31,7 +31,7 @@ use the editor.
 
 ## Project rules
 - The 3D scene route (/) uses ssr:false; three/r3f only render client-side.
-- Keep the SDK's sole static import in src/lib/obr-sdk.ts, loaded dynamically by the scene and debug readers to keep its browser-only initialization out of SSR; retain the unavailable mock fallback and height metadata key.
+- Keep the SDK's sole static import (and its onReady wait) in src/lib/obr-sdk.ts, imported statically by the scene and debug readers; never dynamic-import it, because a split SDK chunk broke EventEmitter at runtime. Retain the unavailable mock fallback and height metadata key.
 - Resolve the SDK's events import to the browser events package so EventEmitter is not replaced by a Node builtin stub.
 - The Debug tab (src/lib/obr-debug.ts) is read-only: only OBR get* calls, never add/update/delete.
 - Keep a React error boundary around the app and scene content, with shared plain-text diagnostics for router and Owlbear failures, because router boundaries can otherwise hide render errors.

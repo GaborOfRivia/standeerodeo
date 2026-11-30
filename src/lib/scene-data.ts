@@ -1,3 +1,5 @@
+import OBR, { obrReady } from "./obr-sdk";
+
 export type Token = { id: string; name: string; x: number; z: number; height: number; color: string; image?: string };
 export type GridInfo = { size: number; divisions: number };
 
@@ -16,9 +18,8 @@ export const HEIGHT_KEY = "standee3d/height";
 /** Loads tokens and grid from Owlbear Rodeo when running as an extension, else mock data. */
 export async function loadSceneData(): Promise<{ tokens: Token[]; grid: GridInfo; source: "owlbear" | "mock" }> {
   try {
-  const { default: OBR } = await import("./obr-sdk");
   if (!OBR.isAvailable) return { tokens: MOCK_TOKENS, grid: MOCK_GRID, source: "mock" };
-  await new Promise<void>((resolve) => (OBR.isReady ? resolve() : OBR.onReady(() => resolve())));
+  await obrReady();
   const [items, dpi] = await Promise.all([OBR.scene.items.getItems(), OBR.scene.grid.getDpi()]);
   const tokens: Token[] = items
     .filter((i) => i.layer === "CHARACTER" || i.layer === "MOUNT")

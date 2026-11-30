@@ -1,4 +1,6 @@
 // Read-only Owlbear inspection: only get* calls, never add/update/delete.
+import OBR, { obrReady } from "./obr-sdk";
+
 export type DebugItem = { id: string; type: string; layer: string; zIndex: number; points?: number; metadataKeys: string[] };
 export type DebugGroup = { type: string; layer: string; count: number };
 export type DebugData =
@@ -7,9 +9,8 @@ export type DebugData =
 
 export async function loadDebugData(): Promise<DebugData> {
   try {
-  const { default: OBR } = await import("./obr-sdk");
   if (!OBR.isAvailable) return { available: false };
-  await new Promise<void>((resolve) => (OBR.isReady ? resolve() : OBR.onReady(() => resolve())));
+  await obrReady();
   const [role, dpi, scale, gridType, items] = await Promise.all([
     OBR.player.getRole(),
     OBR.scene.grid.getDpi(),
