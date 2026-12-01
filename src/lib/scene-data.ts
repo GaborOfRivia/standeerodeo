@@ -1,7 +1,18 @@
 import type { Image, Item } from "@owlbear-rodeo/sdk";
 import OBR, { obrReady } from "./obr-sdk";
 
-export type Token = { id: string; name: string; x: number; z: number; height: number; color: string; image?: string };
+export type PortraitStatus = "portrait" | "image" | "video" | "placeholder";
+export type Token = {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  height: number;
+  color: string;
+  textureUrl?: string;
+  textureKind?: "image" | "video";
+  portraitStatus: PortraitStatus;
+};
 export type MapFloor = {
   id: string;
   url: string;
@@ -20,16 +31,17 @@ export type SceneData = { tokens: Token[]; maps: MapFloor[]; grid: GridInfo; sou
 
 export const MOCK_GRID: GridInfo = { size: 20, divisions: 20 };
 export const MOCK_TOKENS: Token[] = [
-  { id: "1", name: "Knight", x: -3, z: 2, height: 0, color: "#c0392b" },
-  { id: "2", name: "Wizard", x: 1, z: -2, height: 2, color: "#2e5aa8" },
-  { id: "3", name: "Rogue", x: 4, z: 3, height: 1, color: "#3a7d44" },
-  { id: "4", name: "Dragon", x: -1, z: -5, height: 5, color: "#8e44ad" },
-  { id: "5", name: "Cleric", x: 2, z: 5, height: 0.5, color: "#d68910" },
+  { id: "1", name: "Knight", x: -3, z: 2, height: 0, color: "#c0392b", portraitStatus: "placeholder" },
+  { id: "2", name: "Wizard", x: 1, z: -2, height: 2, color: "#2e5aa8", portraitStatus: "placeholder" },
+  { id: "3", name: "Rogue", x: 4, z: 3, height: 1, color: "#3a7d44", portraitStatus: "placeholder" },
+  { id: "4", name: "Dragon", x: -1, z: -5, height: 5, color: "#8e44ad", portraitStatus: "placeholder" },
+  { id: "5", name: "Cleric", x: 2, z: 5, height: 0.5, color: "#d68910", portraitStatus: "placeholder" },
 ];
 
 const PALETTE = ["#c0392b", "#2e5aa8", "#3a7d44", "#8e44ad", "#d68910"];
 const TOKEN_LAYERS = new Set<Item["layer"]>(["CHARACTER", "MOUNT", "PROP"]);
 export const HEIGHT_KEY = "standee/height";
+export const PORTRAIT_KEY = "standee/portrait";
 const LEGACY_HEIGHT_KEY = "standee3d/height";
 export const FEET_PER_CELL = 5;
 const DEFAULT_DPI = 150;
@@ -47,7 +59,7 @@ function extractRichText(nodes: unknown): string {
     .trim();
 }
 
-function getTokenLabel(item: Image): string {
+export function getTokenLabel(item: Image): string {
   const name = typeof item.name === "string" ? item.name.trim() : "";
   if (name) return name;
   const plain = typeof item.text?.plainText === "string" ? item.text.plainText.trim() : "";
@@ -57,12 +69,44 @@ function getTokenLabel(item: Image): string {
   return "Token";
 }
 
+export const PORTRAIT_STATUS_LABELS: Record<PortraitStatus, string> = {
+  portrait: "Custom portrait",
+  image: "Still image fallback",
+  video: "Video first frame",
+  placeholder: "Letter placeholder",
+};
+
+const IMAGE_URL = /\.(?:avif|bmp|gif|jpe?g|png|svg|webp)(?:$|[?#])/i;
+const VIDEO_URL = /\.(?:m4v|mov|mp4|ogv|webm)(?:$|[?#])/i;
+
+/** Resolves portrait metadata first, then safe still fallbacks for top-down token art. */
+export function getTokenArt(item: Image): Pick<Token, "textureUrl" | "textureKind" | "portraitStatus"> {
+  const rawPortrait = item.metadata?.[PORTRAIT_KEY];
+  if (typeof rawPortrait === "string" && rawPortrait.trim()) {
+    return { textureUrl: rawPortrait.trim(), textureKind: "image", portraitStatus: "portrait" };
+  }
+
+  const url = item.image?.url;
+  const mime = item.image?.mime?.toLowerCase() ?? "";
+  if (url && (mime.startsWith("image/") || IMAGE_URL.test(url))) {
+    return { textureUrl: url, textureKind: "image", portraitStatus: "image" };
+  }
+  if (url && (mime.startsWith("video/") || VIDEO_URL.test(url))) {
+    return { textureUrl: url, textureKind: "video", portraitStatus: "video" };
+  }
+  return { portraitStatus: "placeholder" };
+}
+
 function normalizeDpi(dpi: number | undefined): number {
   return typeof dpi === "number" && Number.isFinite(dpi) && dpi > 0 ? dpi : DEFAULT_DPI;
 }
 
 function isImageItem(item: Item): item is Image {
   return item.type === "IMAGE";
+}
+
+export function isTokenItem(item: Item): item is Image {
+  return isImageItem(item) && TOKEN_LAYERS.has(item.layer);
 }
 
 function computeSceneGrid(tokens: Token[], maps: MapFloor[]): GridInfo {
@@ -116,16 +160,15 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
     .map((i, idx) => {
       const rawHeight = i.metadata?.[HEIGHT_KEY] ?? i.metadata?.[LEGACY_HEIGHT_KEY] ?? 0;
       const h = Number(rawHeight);
-      const t: Token = {
+      return {
         id: i.id,
         name: getTokenLabel(i),
         x: i.position.x / dpi,
         z: i.position.y / dpi,
         height: Number.isFinite(h) ? h : 0,
         color: PALETTE[idx % PALETTE.length] ?? "#888",
+        ...getTokenArt(i),
       };
-      if (i.image?.url) t.image = i.image.url;
-      return t;
     });
 
   const maps: MapFloor[] = imageItems
@@ -157,6 +200,16 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
 
 function formatInitError(error: unknown): Error {
   return new Error(`Owlbear initialization failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+}
+
+export async function loadPlayerRole(): Promise<"GM" | "PLAYER" | undefined> {
+  try {
+    if (!OBR.isAvailable) return undefined;
+    await obrReady();
+    return await OBR.player.getRole();
+  } catch (error) {
+    throw formatInitError(error);
+  }
 }
 
 async function waitForSceneReady(isCancelled?: () => boolean): Promise<boolean> {

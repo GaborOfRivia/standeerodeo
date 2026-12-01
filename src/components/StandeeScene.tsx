@@ -4,10 +4,12 @@ import { Grid, OrbitControls, Billboard, Text, Line } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
+import TokenPanel from "@/components/TokenPanel";
 import {
   FEET_PER_CELL,
   MOCK_GRID,
   MOCK_TOKENS,
+  loadPlayerRole,
   subscribeSceneData,
   type GridInfo,
   type MapFloor,
@@ -17,9 +19,12 @@ import {
 const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
 
-function useCardTexture(name: string, color: string, image?: string) {
-  const [aspect, setAspect] = useState(CARD_ASPECT);
-  const texture = useMemo(() => {
+type LoadedArt = { url: string; texture: THREE.Texture; aspect: number };
+
+function useCardTexture(token: Token) {
+  const { name, color, textureUrl, textureKind } = token;
+  const [loaded, setLoaded] = useState<LoadedArt | null>(null);
+  const placeholder = useMemo(() => {
     const c = document.createElement("canvas");
     c.width = 256;
     c.height = 360;
@@ -46,39 +51,99 @@ function useCardTexture(name: string, color: string, image?: string) {
     return t;
   }, [name, color]);
 
+  useEffect(() => () => placeholder.dispose(), [placeholder]);
+
   useEffect(() => {
-    setAspect(CARD_ASPECT);
-    if (!image) return () => { texture.dispose(); };
+    if (!textureUrl || !textureKind) return;
+    const url = textureUrl;
     let cancelled = false;
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin("anonymous");
-    loader.load(image, (loaded) => {
-      if (cancelled) {
-        loaded.dispose();
+    let ownedTexture: THREE.Texture | null = null;
+    const disposeLoaded = () => {
+      ownedTexture?.dispose();
+      ownedTexture = null;
+    };
+
+    if (textureKind === "image") {
+      const loader = new THREE.TextureLoader();
+      loader.setCrossOrigin("anonymous");
+      loader.load(url, (texture) => {
+        if (cancelled) {
+          texture.dispose();
+          return;
+        }
+        texture.colorSpace = THREE.SRGBColorSpace;
+        const img = texture.image as { width?: number; height?: number } | undefined;
+        const aspect = img?.width && img?.height
+          ? Math.min(1.6, Math.max(0.5, img.width / img.height))
+          : CARD_ASPECT;
+        ownedTexture = texture;
+        setLoaded({ url, texture, aspect });
+      });
+      return () => {
+        cancelled = true;
+        disposeLoaded();
+      };
+    }
+
+    // Capture one frame into a canvas; the video element is never played or rendered.
+    const video = document.createElement("video");
+    video.crossOrigin = "anonymous";
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    const captureFrame = () => {
+      if (cancelled || video.videoWidth === 0 || video.videoHeight === 0) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      try {
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      } catch {
         return;
       }
-      const img = loaded.image as { width?: number; height?: number } | undefined;
-      if (img?.width && img?.height) {
-        setAspect(Math.min(1.6, Math.max(0.5, img.width / img.height)));
-      }
-      (texture as THREE.Texture).image = loaded.image;
-      texture.needsUpdate = true;
-    });
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      ownedTexture = texture;
+      setLoaded({
+        url,
+        texture,
+        aspect: Math.min(1.6, Math.max(0.5, canvas.width / canvas.height)),
+      });
+      video.pause();
+      video.removeEventListener("loadeddata", captureFrame);
+    };
+    video.addEventListener("loadeddata", captureFrame);
+    video.src = url;
+    video.load();
+
     return () => {
       cancelled = true;
-      texture.dispose();
+      video.removeEventListener("loadeddata", captureFrame);
+      video.removeAttribute("src");
+      video.load();
+      disposeLoaded();
     };
-  }, [texture, image]);
+  }, [textureUrl, textureKind]);
 
-  return { texture, aspect };
+  const active = loaded?.url === textureUrl ? loaded : null;
+  return { texture: active?.texture ?? placeholder, aspect: active?.aspect ?? CARD_ASPECT };
 }
 
-function Standee({ token }: { token: Token }) {
-  const { texture, aspect } = useCardTexture(token.name, token.color, token.image);
+function Standee({ token, onSelect }: { token: Token; onSelect: (id: string) => void }) {
+  const { texture, aspect } = useCardTexture(token);
   const w = STANDEE_H * aspect;
   const elevation = token.height / FEET_PER_CELL;
   return (
-    <group position={[token.x, 0, token.z]}>
+    <group
+      position={[token.x, 0, token.z]}
+      onClick={(event) => {
+        if (event.delta > 6) return;
+        event.stopPropagation();
+        onSelect(token.id);
+      }}
+    >
       <mesh rotation-x={-Math.PI / 2} position-y={0.01}>
         <circleGeometry args={[0.35, 24]} />
         <meshBasicMaterial color="#000" transparent opacity={0.35} />
@@ -204,6 +269,8 @@ export default function StandeeScene() {
   const [maps, setMaps] = useState<MapFloor[]>([]);
   const [grid, setGrid] = useState<GridInfo>(MOCK_GRID);
   const [source, setSource] = useState<"owlbear" | "mock">("mock");
+  const [role, setRole] = useState<"GM" | "PLAYER">();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
@@ -224,6 +291,16 @@ export default function StandeeScene() {
     );
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    loadPlayerRole().then((nextRole) => {
+      if (active) setRole(nextRole);
+    }).catch((error: unknown) => {
+      if (active) setInitializationError(error);
+    });
+    return () => { active = false; };
+  }, []);
+
   const gridCenterX = grid.centerX ?? 0;
   const gridCenterZ = grid.centerZ ?? 0;
   const focusCenter = useMemo<[number, number, number]>(
@@ -231,6 +308,7 @@ export default function StandeeScene() {
     [gridCenterX, gridCenterZ],
   );
   const gridY = maps.length > 0 ? maps.length * 0.001 + 0.003 : 0.005;
+  const selectedToken = tokens.find((token) => token.id === selectedId);
   const chipLabel = source === "owlbear"
     ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
     : `Demo tokens — ${initializationError !== null ? "Owlbear initialization failed" : demoReason}`;
@@ -258,7 +336,7 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
-        {tokens.map((t) => <Standee key={t.id} token={t} />)}
+        {tokens.map((t) => <Standee key={t.id} token={t} onSelect={setSelectedId} />)}
         <OrbitControls
           ref={controls}
           makeDefault
@@ -291,9 +369,10 @@ export default function StandeeScene() {
         </svg>
         <span className="hidden sm:inline">{topDown ? "Tilt" : "Top-down"}</span>
       </button>
-      <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
+      {selectedToken && <TokenPanel token={selectedToken} role={role} onClose={() => setSelectedId(null)} />}
+      {!selectedToken && <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
         Drag to orbit · Pinch to zoom · Two fingers to pan
-      </p>
+      </p>}
     </div>
   );
 }

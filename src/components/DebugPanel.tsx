@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { loadDebugData, type DebugData } from "@/lib/obr-debug";
+import { PORTRAIT_STATUS_LABELS } from "@/lib/scene-data";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
 
 export default function DebugPanel() {
@@ -16,7 +17,7 @@ export default function DebugPanel() {
 
   const copy = async () => {
     if (!data?.available) return;
-    const summary = { role: data.role, grid: { dpi: data.dpi, scale: data.scale, type: data.gridType }, totalItems: data.total, groups: data.groups, items: data.relevant.slice(0, 50) };
+    const summary = { role: data.role, grid: { dpi: data.dpi, scale: data.scale, type: data.gridType }, totalItems: data.total, groups: data.groups, tokens: data.tokens, items: data.relevant.slice(0, 50) };
     try { await navigator.clipboard.writeText(JSON.stringify(summary, null, 2)); setCopied("Copied"); }
     catch { setCopied("Copy failed"); }
     setTimeout(() => setCopied(""), 2000);
@@ -46,6 +47,13 @@ export default function DebugPanel() {
             <thead className="text-muted-foreground"><tr><th>Type</th><th>Layer</th><th className="text-right">Count</th></tr></thead>
             <tbody>{data.groups.map((g) => <tr key={`${g.type}|${g.layer}`}><td>{g.type}</td><td>{g.layer}</td><td className="text-right">{g.count}</td></tr>)}</tbody>
           </table>
+          <h2 className="mb-2 font-semibold">Token portraits ({data.tokens.length})</h2>
+          {data.tokens.length === 0 ? <p className="mb-6 text-muted-foreground">None.</p> : (
+            <table className="mb-6 w-full text-left">
+              <thead className="text-muted-foreground"><tr><th>Token</th><th>Portrait status</th></tr></thead>
+              <tbody>{data.tokens.map((token) => <tr key={token.id}><td>{token.name}</td><td>{PORTRAIT_STATUS_LABELS[token.portraitStatus]}</td></tr>)}</tbody>
+            </table>
+          )}
           <h2 className="mb-2 font-semibold">Walls and fog items ({data.relevant.length})</h2>
           {data.relevant.length === 0 ? <p className="text-muted-foreground">None.</p> : (
             <ul className="space-y-2">

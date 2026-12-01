@@ -1,11 +1,13 @@
 // Read-only Owlbear inspection: only get* calls, never add/update/delete.
 import OBR, { obrReady } from "./obr-sdk";
+import { getTokenArt, getTokenLabel, isTokenItem, type PortraitStatus } from "./scene-data";
 
 export type DebugItem = { id: string; type: string; layer: string; zIndex: number; points?: number; metadataKeys: string[] };
 export type DebugGroup = { type: string; layer: string; count: number };
+export type DebugToken = { id: string; name: string; portraitStatus: PortraitStatus };
 export type DebugData =
   | { available: false }
-  | { available: true; role: string; dpi: number; scale: string; gridType: string; total: number; groups: DebugGroup[]; relevant: DebugItem[] };
+  | { available: true; role: string; dpi: number; scale: string; gridType: string; total: number; groups: DebugGroup[]; relevant: DebugItem[]; tokens: DebugToken[] };
 
 export async function loadDebugData(): Promise<DebugData> {
   try {
@@ -33,7 +35,12 @@ export async function loadDebugData(): Promise<DebugData> {
     }
   }
   const groups = [...map.values()].sort((a, b) => b.count - a.count);
-  return { available: true, role, dpi, scale: scale.raw, gridType, total: items.length, groups, relevant };
+  const tokens = items.filter(isTokenItem).map((item) => ({
+    id: item.id,
+    name: getTokenLabel(item),
+    portraitStatus: getTokenArt(item).portraitStatus,
+  }));
+  return { available: true, role, dpi, scale: scale.raw, gridType, total: items.length, groups, relevant, tokens };
   } catch (error) {
     throw new Error(`Owlbear initialization failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
