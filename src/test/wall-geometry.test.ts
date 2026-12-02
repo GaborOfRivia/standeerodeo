@@ -70,6 +70,30 @@ describe("buildFogPathSegments", () => {
     expect(buildFogPathSegments([visible, wrongLayer, invisible, wrongType], 150)).toHaveLength(1);
   });
 
+
+  it("leaves a gap for official Dynamic Fog door arc-distance metadata", () => {
+    const item = pathItem(
+      [[0, 0, 0], [1, 300, 0]],
+      {
+        metadata: {
+          "rodeo.owlbear.dynamic-fog/doors": [
+            {
+              open: false,
+              start: { index: 0, distance: 75 },
+              end: { index: 0, distance: 225 },
+            },
+          ],
+        },
+      },
+    );
+
+    const segments = buildFogPathSegments([item], 150);
+
+    expect(segments).toHaveLength(2);
+    expect(segments[0]).toMatchObject({ start: [1, 2], end: [1.5, 2] });
+    expect(segments[1]).toMatchObject({ start: [2.5, 2], end: [3, 2] });
+  });
+
   it("handles an empty path and falls back to the default DPI", () => {
     const empty = pathItem([]);
     expect(buildFogPathSegments([empty], 0)).toEqual([]);
