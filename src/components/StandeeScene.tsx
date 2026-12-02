@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Grid, OrbitControls, Text, Line } from "@react-three/drei";
 import * as THREE from "three";
+import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
 import TokenPanel from "@/components/TokenPanel";
@@ -15,6 +16,7 @@ import {
   type GridInfo,
   type MapFloor,
   type Token,
+  type WallSegment,
 } from "@/lib/scene-data";
 
 const STANDEE_H = 1.4;
@@ -250,6 +252,60 @@ function MapFloorPlane({ map, y }: { map: MapFloor; y: number }) {
   );
 }
 
+
+function WallMeshes({
+  segments,
+  heightFeet,
+  showOutline,
+  outlineY,
+}: {
+  segments: WallSegment[];
+  heightFeet: number;
+  showOutline: boolean;
+  outlineY: number;
+}) {
+  const geometry = useMemo(() => {
+    if (heightFeet <= 0 || segments.length === 0) return null;
+    const height = heightFeet / FEET_PER_CELL;
+    const pieces = segments.map((segment) => {
+      const dx = segment.end[0] - segment.start[0];
+      const dz = segment.end[1] - segment.start[1];
+      const length = Math.hypot(dx, dz);
+      const piece = new THREE.BoxGeometry(length, height, 0.1);
+      piece.rotateY(-Math.atan2(dz, dx));
+      piece.translate(
+        (segment.start[0] + segment.end[0]) / 2,
+        0.025 + height / 2,
+        (segment.start[1] + segment.end[1]) / 2,
+      );
+      return piece;
+    });
+    const merged = BufferGeometryUtils.mergeGeometries(pieces, false);
+    pieces.forEach((piece) => piece.dispose());
+    return merged;
+  }, [segments, heightFeet]);
+
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+
+  return (
+    <>
+      {geometry && (
+        <mesh geometry={geometry} frustumCulled>
+          <meshBasicMaterial color="#77716a" toneMapped={false} />
+        </mesh>
+      )}
+      {showOutline && segments.map((segment, index) => (
+        <Line
+          key={`${segment.id}-outline-${index}`}
+          points={[[segment.start[0], outlineY, segment.start[1]], [segment.end[0], outlineY, segment.end[1]]]}
+          color="#e53935"
+          lineWidth={1.5}
+        />
+      ))}
+    </>
+  );
+}
+
 function CameraRig({
   topDown,
   controls,
@@ -310,6 +366,11 @@ function CameraRig({
 export default function StandeeScene() {
   const [tokens, setTokens] = useState<Token[]>(MOCK_TOKENS);
   const [maps, setMaps] = useState<MapFloor[]>([]);
+  const [walls, setWalls] = useState<WallSegment[]>([]);
+  const [wallItemCount, setWallItemCount] = useState(0);
+  const [wallsEnabled, setWallsEnabled] = useState(true);
+  const [wallHeightFeet, setWallHeightFeet] = useState(10);
+  const [wallOutline, setWallOutline] = useState(false);
   const [grid, setGrid] = useState<GridInfo>(MOCK_GRID);
   const [source, setSource] = useState<"owlbear" | "mock">("mock");
   const [role, setRole] = useState<"GM" | "PLAYER">();
@@ -325,6 +386,8 @@ export default function StandeeScene() {
       (d) => {
         setTokens(d.tokens);
         setMaps(d.maps);
+        setWalls(d.walls);
+        setWallItemCount(d.wallItemCount);
         setGrid(d.grid);
         setSource(d.source);
         if (d.reason) setDemoReason(d.reason);
@@ -380,6 +443,14 @@ export default function StandeeScene() {
           position={[gridCenterX, gridY, gridCenterZ]}
         />
         {tokens.map((t) => <Standee key={t.id} token={t} onSelect={setSelectedId} />)}
+        {role === "GM" && (
+          <WallMeshes
+            segments={wallsEnabled ? walls : []}
+            heightFeet={wallHeightFeet}
+            showOutline={wallOutline}
+            outlineY={gridY + 0.015}
+          />
+        )}
         <OrbitControls
           ref={controls}
           makeDefault
@@ -412,6 +483,36 @@ export default function StandeeScene() {
         </svg>
         <span className="hidden sm:inline">{topDown ? "Tilt" : "Top-down"}</span>
       </button>
+      {role === "GM" && (
+        <section className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-10 w-56 rounded-lg border border-border bg-card/95 p-3 text-xs text-card-foreground shadow-lg backdrop-blur">
+          <div className="mb-2 flex items-center justify-between font-semibold">
+            <span>Fog walls</span>
+            <span className="text-muted-foreground">{wallItemCount} paths · {walls.length} segments</span>
+          </div>
+          <label className="mb-2 flex items-center justify-between gap-2">
+            <span>Walls on/off</span>
+            <input type="checkbox" checked={wallsEnabled} onChange={(event) => setWallsEnabled(event.target.checked)} className="h-4 w-4 accent-primary" />
+          </label>
+          <label className="mb-2 flex items-center justify-between gap-2">
+            <span>Wall height</span>
+            <span className="font-mono tabular-nums">{wallHeightFeet} ft</span>
+          </label>
+          <input
+            aria-label="Wall height in feet"
+            type="range"
+            min="0"
+            max="10"
+            step="0.5"
+            value={wallHeightFeet}
+            onChange={(event) => setWallHeightFeet(Number(event.target.value))}
+            className="mb-2 w-full accent-primary"
+          />
+          <label className="flex items-center justify-between gap-2">
+            <span>Wall outline</span>
+            <input type="checkbox" checked={wallOutline} onChange={(event) => setWallOutline(event.target.checked)} className="h-4 w-4 accent-primary" />
+          </label>
+        </section>
+      )}
       {selectedToken && <TokenPanel token={selectedToken} role={role} onClose={() => setSelectedId(null)} />}
       {!selectedToken && <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
         Drag to orbit · Pinch to zoom · Two fingers to pan
