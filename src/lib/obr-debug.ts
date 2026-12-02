@@ -1,7 +1,14 @@
 // Read-only Owlbear inspection: only get* calls, never add/update/delete.
 import type { Image, Item } from "@owlbear-rodeo/sdk";
 import OBR, { obrReady } from "./obr-sdk";
-import { buildSceneFromItems, getTokenArt, getTokenLabel, waitForSceneReady, type PortraitStatus } from "./scene-data";
+import {
+  buildSceneFromItems,
+  DOORS_METADATA_KEY,
+  getTokenArt,
+  getTokenLabel,
+  waitForSceneReady,
+  type PortraitStatus,
+} from "./scene-data";
 
 export const DEBUG_TIMEOUT_MS = 10_000;
 
@@ -48,6 +55,14 @@ export type DebugTokenItem = {
   portraitStatus: PortraitStatus;
 };
 
+export type DebugDoorSample = {
+  id: string;
+  name: string;
+  type: string;
+  layer: string;
+  value: unknown;
+};
+
 export type DebugData =
   | { available: false }
   | {
@@ -61,6 +76,9 @@ export type DebugData =
       relevant: DebugItem[];
       maps: DebugMapItem[];
       tokens: DebugTokenItem[];
+      wallItemCount: number;
+      wallSegmentCount: number;
+      doorSamples: DebugDoorSample[];
       steps: DebugTimelineStep[];
     };
 
@@ -203,6 +221,21 @@ export async function loadDebugData(options?: {
       };
     });
 
+    const doorSamples: DebugDoorSample[] = [];
+    for (const i of items) {
+      if (doorSamples.length >= 3) break;
+      const doorMeta = i.metadata?.[DOORS_METADATA_KEY];
+      if (doorMeta !== undefined) {
+        doorSamples.push({
+          id: i.id,
+          name: i.name || i.id,
+          type: i.type,
+          layer: i.layer,
+          value: doorMeta,
+        });
+      }
+    }
+
     return {
       available: true,
       role,
@@ -214,6 +247,9 @@ export async function loadDebugData(options?: {
       relevant,
       maps,
       tokens,
+      wallItemCount: scene.wallItemCount,
+      wallSegmentCount: scene.walls.length,
+      doorSamples,
       steps: steps.map((s) => ({ ...s })),
     };
   };

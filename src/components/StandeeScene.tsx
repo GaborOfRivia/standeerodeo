@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Grid, OrbitControls, Text, Line } from "@react-three/drei";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
 import TokenPanel from "@/components/TokenPanel";
@@ -15,6 +16,7 @@ import {
   type GridInfo,
   type MapFloor,
   type Token,
+  type WallSegment,
 } from "@/lib/scene-data";
 import { loadSceneTexture } from "@/lib/texture-loader";
 
@@ -329,13 +331,80 @@ function CameraRig({
   return null;
 }
 
+const WALL_THICKNESS = 0.1;
+
+function WallsMesh({ walls, heightFt }: { walls: WallSegment[]; heightFt: number }) {
+  const geometry = useMemo(() => {
+    const boxes: THREE.BufferGeometry[] = [];
+    for (const seg of walls) {
+      const dx = seg.x2 - seg.x1;
+      const dz = seg.z2 - seg.z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-4) continue;
+      const box = new THREE.BoxGeometry(len, 1, WALL_THICKNESS);
+      box.translate(0, 0.5, 0);
+      box.rotateY(-Math.atan2(dz, dx));
+      box.translate((seg.x1 + seg.x2) / 2, 0, (seg.z1 + seg.z2) / 2);
+      boxes.push(box);
+    }
+    if (boxes.length === 0) return null;
+    const merged = mergeGeometries(boxes, false);
+    for (const b of boxes) b.dispose();
+    return merged;
+  }, [walls]);
+
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+
+  const heightCells = heightFt / FEET_PER_CELL;
+  if (!geometry || heightCells <= 0) return null;
+
+  return (
+    <mesh geometry={geometry} scale={[1, heightCells, 1]} renderOrder={5}>
+      <meshStandardMaterial color="#8f7e6a" roughness={0.85} />
+    </mesh>
+  );
+}
+
+function WallOutline({ walls, y }: { walls: WallSegment[]; y: number }) {
+  const geometry = useMemo(() => {
+    if (walls.length === 0) return null;
+    const positions = new Float32Array(walls.length * 6);
+    for (let i = 0; i < walls.length; i++) {
+      const w = walls[i]!;
+      const base = i * 6;
+      positions[base] = w.x1;
+      positions[base + 1] = y;
+      positions[base + 2] = w.z1;
+      positions[base + 3] = w.x2;
+      positions[base + 4] = y;
+      positions[base + 5] = w.z2;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    return geo;
+  }, [walls, y]);
+
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+
+  if (!geometry) return null;
+  return (
+    <lineSegments geometry={geometry} renderOrder={20}>
+      <lineBasicMaterial color="#ef4444" />
+    </lineSegments>
+  );
+}
+
 export default function StandeeScene() {
   const [tokens, setTokens] = useState<Token[]>(MOCK_TOKENS);
   const [maps, setMaps] = useState<MapFloor[]>([]);
+  const [walls, setWalls] = useState<WallSegment[]>([]);
   const [grid, setGrid] = useState<GridInfo>(MOCK_GRID);
   const [source, setSource] = useState<"owlbear" | "mock">("mock");
   const [role, setRole] = useState<"GM" | "PLAYER">();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showWalls, setShowWalls] = useState(true);
+  const [wallHeightFt, setWallHeightFt] = useState(10);
+  const [showWallOutline, setShowWallOutline] = useState(false);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
@@ -347,6 +416,7 @@ export default function StandeeScene() {
       (d) => {
         setTokens(d.tokens);
         setMaps(d.maps);
+        setWalls(d.walls);
         setGrid(d.grid);
         setSource(d.source);
         if (d.reason) setDemoReason(d.reason);
@@ -374,6 +444,7 @@ export default function StandeeScene() {
   );
   const gridY = 0.005 + maps.length * 0.001;
   const shadowY = 0.008 + maps.length * 0.001;
+  const isGm = role === "GM";
   const selectedToken = tokens.find((token) => token.id === selectedId);
   const chipLabel = source === "owlbear"
     ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
@@ -399,6 +470,8 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
+        {isGm && showWalls && <WallsMesh walls={walls} heightFt={wallHeightFt} />}
+        {isGm && showWallOutline && <WallOutline walls={walls} y={gridY + 0.002} />}
         {tokens.map((t) => <Standee key={t.id} token={t} shadowY={shadowY} onSelect={setSelectedId} />)}
         <OrbitControls
           ref={controls}
@@ -420,6 +493,40 @@ export default function StandeeScene() {
       <span className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-card/80 px-2 py-1 text-xs text-muted-foreground">
         {chipLabel}
       </span>
+      {isGm && (
+        <div className="absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(3rem,calc(env(safe-area-inset-top)+2.25rem))] flex flex-wrap items-center gap-2 rounded-lg bg-card/90 px-2.5 py-1.5 text-xs shadow-md backdrop-blur">
+          <button
+            type="button"
+            aria-pressed={showWalls}
+            onClick={() => setShowWalls((v) => !v)}
+            className={`rounded px-2 py-1 font-medium ${showWalls ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
+          >
+            Walls
+          </button>
+          <label className="flex items-center gap-1.5 text-foreground">
+            <span>Height</span>
+            <input
+              type="range"
+              aria-label="Wall height"
+              min={0}
+              max={10}
+              step={0.5}
+              value={wallHeightFt}
+              onChange={(e) => setWallHeightFt(Number(e.target.value))}
+              className="w-20 accent-primary"
+            />
+            <span className="w-9 text-right tabular-nums text-muted-foreground">{wallHeightFt} ft</span>
+          </label>
+          <button
+            type="button"
+            aria-pressed={showWallOutline}
+            onClick={() => setShowWallOutline((v) => !v)}
+            className={`rounded px-2 py-1 font-medium ${showWallOutline ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground"}`}
+          >
+            Wall outline
+          </button>
+        </div>
+      )}
       <button
         type="button"
         onClick={() => setTopDown((v) => !v)}

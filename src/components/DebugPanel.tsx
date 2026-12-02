@@ -135,6 +135,11 @@ export default function DebugPanel() {
         portraitLabel: PORTRAIT_STATUS_LABELS[t.portraitStatus],
         textureStatus: formatTextureStatus(getTextureStatus(t.url)),
       })),
+      walls: {
+        items: data.wallItemCount,
+        segments: data.wallSegmentCount,
+        doorSamples: data.doorSamples,
+      },
       items: data.relevant.slice(0, 50),
     };
     try {
@@ -233,6 +238,25 @@ export default function DebugPanel() {
               ))}
             </ul>
           )}
+          <h2 className="mb-2 font-semibold">Walls &amp; fog doors</h2>
+          <div className="mb-6 space-y-2">
+            <div className="rounded-md border border-border bg-card p-2 font-mono text-xs select-text">
+              <div>wall items (PATH on FOG): {data.wallItemCount} · segments: {data.wallSegmentCount}</div>
+            </div>
+            {data.doorSamples.length === 0 ? (
+              <p className="text-muted-foreground">No items with metadata &quot;rodeo.owlbear.dynamic-fog/doors&quot;.</p>
+            ) : (
+              <ul className="space-y-2">
+                {data.doorSamples.map((d) => (
+                  <li key={d.id} className="rounded-md border border-border bg-card p-2 font-mono text-xs break-all select-text">
+                    <div>id: {d.id} · name: {d.name} ({d.type} / {d.layer})</div>
+                    <div>rodeo.owlbear.dynamic-fog/doors: {JSON.stringify(d.value)}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <h2 className="mb-2 font-semibold">Walls and fog items ({data.relevant.length})</h2>
           {data.relevant.length === 0 ? <p className="text-muted-foreground">None.</p> : (
             <ul className="space-y-2">
