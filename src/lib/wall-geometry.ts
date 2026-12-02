@@ -1,4 +1,4 @@
-import type { Item, Path } from "@owlbear-rodeo/sdk";
+import { Command, type Item, type Path } from "@owlbear-rodeo/sdk";
 
 export type WallSegment = {
   id: string;
@@ -9,12 +9,6 @@ export type WallSegment = {
 type Point = [number, number];
 type DoorRange = { start: number; end: number };
 
-const MOVE = 0;
-const LINE = 1;
-const QUAD = 2;
-const CONIC = 3;
-const CUBIC = 4;
-const CLOSE = 5;
 const CURVE_STEPS = 8;
 const DOORS_KEY = "rodeo.owlbear.dynamic-fog/doors";
 
@@ -88,18 +82,18 @@ function pathContours(commands: Path["commands"]): Point[][] {
   for (const command of commands ?? []) {
     const values = command as unknown as number[];
     switch (values[0]) {
-      case MOVE: {
+      case Command.MOVE: {
         if (points && points.length > 1) contours.push(points);
         cursor = [values[1]!, values[2]!];
         subpathStart = cursor;
         points = [cursor];
         break;
       }
-      case LINE: {
+      case Command.LINE: {
         if (values.length >= 3) append([values[1]!, values[2]!]);
         break;
       }
-      case QUAD: {
+      case Command.QUAD: {
         if (cursor && values.length >= 5) {
           const start = cursor;
           const control: Point = [values[1]!, values[2]!];
@@ -110,7 +104,7 @@ function pathContours(commands: Path["commands"]): Point[][] {
         }
         break;
       }
-      case CONIC: {
+      case Command.CONIC: {
         if (cursor && values.length >= 6) {
           const start = cursor;
           const control: Point = [values[1]!, values[2]!];
@@ -122,7 +116,7 @@ function pathContours(commands: Path["commands"]): Point[][] {
         }
         break;
       }
-      case CUBIC: {
+      case Command.CUBIC: {
         if (cursor && values.length >= 7) {
           const start = cursor;
           const c1: Point = [values[1]!, values[2]!];
@@ -134,7 +128,7 @@ function pathContours(commands: Path["commands"]): Point[][] {
         }
         break;
       }
-      case CLOSE: {
+      case Command.CLOSE: {
         if (cursor && subpathStart) append(subpathStart);
         if (points && points.length > 1) contours.push(points);
         points = null;
