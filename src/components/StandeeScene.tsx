@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Grid, OrbitControls, Billboard, Text, Line } from "@react-three/drei";
+import { Grid, OrbitControls, Text, Line } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
@@ -135,6 +135,13 @@ function Standee({ token, onSelect }: { token: Token; onSelect: (id: string) => 
   const { texture, aspect } = useCardTexture(token);
   const w = STANDEE_H * aspect;
   const elevation = token.height / FEET_PER_CELL;
+  const card = useRef<THREE.Group>(null);
+  // Turn only the card around Y toward the camera; keep the last angle when looking straight down.
+  useFrame(({ camera }) => {
+    const dx = camera.position.x - token.x;
+    const dz = camera.position.z - token.z;
+    if (card.current && dx * dx + dz * dz > 0.01) card.current.rotation.y = Math.atan2(dx, dz);
+  });
   return (
     <group
       position={[token.x, 0, token.z]}
@@ -149,7 +156,7 @@ function Standee({ token, onSelect }: { token: Token; onSelect: (id: string) => 
         <meshBasicMaterial color="#000" transparent opacity={0.35} />
       </mesh>
       {token.height > 0 && <Line points={[[0, 0.01, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
-      <Billboard position-y={elevation + STANDEE_H / 2} lockX lockZ>
+      <group ref={card} position-y={elevation + STANDEE_H / 2}>
         <mesh>
           <planeGeometry args={[w, STANDEE_H]} />
           <meshStandardMaterial map={texture} transparent alphaTest={0.1} side={THREE.DoubleSide} roughness={0.9} />
@@ -159,9 +166,33 @@ function Standee({ token, onSelect }: { token: Token; onSelect: (id: string) => 
             {`${token.height} ft`}
           </Text>
         )}
-      </Billboard>
+      </group>
     </group>
   );
+}
+
+const MAX_MAP_TEXTURE = 2048;
+
+/** Phones cannot sample very large textures (they render black), so cap the longest side. */
+function downscaleTexture(texture: THREE.Texture): THREE.Texture {
+  const img = texture.image as CanvasImageSource & { width?: number; height?: number } | undefined;
+  const w = img?.width ?? 0;
+  const h = img?.height ?? 0;
+  const longest = Math.max(w, h);
+  if (!img || longest <= MAX_MAP_TEXTURE) return texture;
+  const ratio = MAX_MAP_TEXTURE / longest;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * ratio));
+  canvas.height = Math.max(1, Math.round(h * ratio));
+  const context = canvas.getContext("2d");
+  if (!context) return texture;
+  try {
+    context.drawImage(img, 0, 0, canvas.width, canvas.height);
+  } catch {
+    return texture;
+  }
+  texture.dispose();
+  return new THREE.CanvasTexture(canvas);
 }
 
 function MapFloorPlane({ map, y }: { map: MapFloor; y: number }) {
@@ -171,17 +202,27 @@ function MapFloorPlane({ map, y }: { map: MapFloor; y: number }) {
     let cancelled = false;
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin("anonymous");
-    loader.load(map.url, (loaded) => {
-      if (cancelled) {
-        loaded.dispose();
-        return;
-      }
-      loaded.colorSpace = THREE.SRGBColorSpace;
-      setTexture((prev) => {
-        prev?.dispose();
-        return loaded;
-      });
-    });
+    loader.load(
+      map.url,
+      (loaded) => {
+        if (cancelled) {
+          loaded.dispose();
+          return;
+        }
+        const finalTexture = downscaleTexture(loaded);
+        finalTexture.colorSpace = THREE.SRGBColorSpace;
+        finalTexture.needsUpdate = true;
+        setTexture((prev) => {
+          prev?.dispose();
+          return finalTexture;
+        });
+      },
+      undefined,
+      (error) => {
+        // Keep the plain floor color when the map image cannot be loaded.
+        console.warn("Map image failed to load", map.url, error);
+      },
+    );
     return () => {
       cancelled = true;
       setTexture((prev) => {
@@ -194,10 +235,10 @@ function MapFloorPlane({ map, y }: { map: MapFloor; y: number }) {
   return (
     <group position={[map.x, y, map.z]} rotation-y={-THREE.MathUtils.degToRad(map.rotationDeg)}>
       <group scale={[map.scaleX, 1, map.scaleY]}>
-        <mesh position={[map.offsetX, 0, map.offsetZ]} rotation-x={-Math.PI / 2}>
+        <mesh position={[map.offsetX, 0, map.offsetZ]} rotation-x={-Math.PI / 2} renderOrder={1}>
           <planeGeometry args={[map.width, map.height]} />
           {texture ? (
-            <meshStandardMaterial map={texture} transparent side={THREE.DoubleSide} roughness={1} />
+            <meshStandardMaterial map={texture} transparent side={THREE.DoubleSide} roughness={1} polygonOffset polygonOffsetFactor={-1} />
           ) : (
             <meshStandardMaterial color="#cfc3a6" side={THREE.DoubleSide} roughness={1} />
           )}
@@ -307,7 +348,7 @@ export default function StandeeScene() {
     () => [gridCenterX, 0, gridCenterZ],
     [gridCenterX, gridCenterZ],
   );
-  const gridY = maps.length > 0 ? maps.length * 0.001 + 0.003 : 0.005;
+  const gridY = maps.length > 0 ? maps.length * 0.001 + 0.005 : 0.005;
   const selectedToken = tokens.find((token) => token.id === selectedId);
   const chipLabel = source === "owlbear"
     ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
@@ -325,7 +366,7 @@ export default function StandeeScene() {
             <meshStandardMaterial color="#cfc3a6" roughness={1} />
           </mesh>
         ) : (
-          maps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={idx * 0.001} />)
+          maps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={0.002 + idx * 0.001} />)
         )}
         <Grid
           args={[grid.size, grid.size]}
