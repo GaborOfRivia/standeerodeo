@@ -256,16 +256,18 @@ function MapFloorPlane({ map, y }: { map: MapFloor; y: number }) {
 function WallMeshes({
   segments,
   heightFeet,
+  showWalls,
   showOutline,
   outlineY,
 }: {
   segments: WallSegment[];
   heightFeet: number;
+  showWalls: boolean;
   showOutline: boolean;
   outlineY: number;
 }) {
   const geometry = useMemo(() => {
-    if (heightFeet <= 0 || segments.length === 0) return null;
+    if (!showWalls || heightFeet <= 0 || segments.length === 0) return null;
     const height = heightFeet / FEET_PER_CELL;
     const pieces = segments.map((segment) => {
       const dx = segment.end[0] - segment.start[0];
@@ -283,7 +285,7 @@ function WallMeshes({
     const merged = BufferGeometryUtils.mergeGeometries(pieces, false);
     pieces.forEach((piece) => piece.dispose());
     return merged;
-  }, [segments, heightFeet]);
+  }, [segments, heightFeet, showWalls]);
 
   useEffect(() => () => geometry?.dispose(), [geometry]);
 
@@ -445,8 +447,9 @@ export default function StandeeScene() {
         {tokens.map((t) => <Standee key={t.id} token={t} onSelect={setSelectedId} />)}
         {role === "GM" && (
           <WallMeshes
-            segments={wallsEnabled ? walls : []}
+            segments={walls}
             heightFeet={wallHeightFeet}
+            showWalls={wallsEnabled}
             showOutline={wallOutline}
             outlineY={gridY + 0.015}
           />
