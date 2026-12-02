@@ -4,7 +4,10 @@ import OBR, { obrReady } from "./obr-sdk";
 export type Token = { id: string; name: string; x: number; z: number; height: number; color: string; image?: string };
 export type MapFloor = {
   id: string;
+  name: string;
   url: string;
+  imageWidth: number;
+  imageHeight: number;
   x: number;
   z: number;
   width: number;
@@ -129,17 +132,22 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
     });
 
   const maps: MapFloor[] = imageItems
-    .filter((i) => i.layer === "MAP" && Boolean(i.image?.url))
+    .filter((i) => i.layer === "MAP")
     .sort((a, b) => a.zIndex - b.zIndex)
     .map((i) => {
       const itemDpi = normalizeDpi(i.grid?.dpi);
-      const imgW = i.image.width > 0 ? i.image.width : itemDpi;
-      const imgH = i.image.height > 0 ? i.image.height : itemDpi;
+      const rawW = i.image?.width ?? 0;
+      const rawH = i.image?.height ?? 0;
+      const imgW = rawW > 0 ? rawW : itemDpi;
+      const imgH = rawH > 0 ? rawH : itemDpi;
       const offX = i.grid?.offset?.x ?? 0;
       const offY = i.grid?.offset?.y ?? 0;
       return {
         id: i.id,
-        url: i.image.url,
+        name: getTokenLabel(i),
+        url: i.image?.url ?? "",
+        imageWidth: rawW,
+        imageHeight: rawH,
         x: i.position.x / dpi,
         z: i.position.y / dpi,
         width: imgW / itemDpi,
@@ -159,7 +167,7 @@ function formatInitError(error: unknown): Error {
   return new Error(`Owlbear initialization failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
 }
 
-async function waitForSceneReady(isCancelled?: () => boolean): Promise<boolean> {
+export async function waitForSceneReady(isCancelled?: () => boolean): Promise<boolean> {
   if (typeof OBR.scene.isReady !== "function") return true;
   if (await OBR.scene.isReady()) return true;
   if (typeof OBR.scene.onReadyChange !== "function") return false;

@@ -13,13 +13,16 @@ import {
   type MapFloor,
   type Token,
 } from "@/lib/scene-data";
+import { loadSceneTexture } from "@/lib/texture-loader";
 
 const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
 
 function useCardTexture(name: string, color: string, image?: string) {
   const [aspect, setAspect] = useState(CARD_ASPECT);
-  const texture = useMemo(() => {
+  const [loadedTexture, setLoadedTexture] = useState<THREE.Texture | null>(null);
+
+  const fallbackTexture = useMemo(() => {
     const c = document.createElement("canvas");
     c.width = 256;
     c.height = 360;
@@ -46,48 +49,64 @@ function useCardTexture(name: string, color: string, image?: string) {
     return t;
   }, [name, color]);
 
+  useEffect(() => () => fallbackTexture.dispose(), [fallbackTexture]);
+
   useEffect(() => {
     setAspect(CARD_ASPECT);
-    if (!image) return () => { texture.dispose(); };
-    let cancelled = false;
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin("anonymous");
-    loader.load(image, (loaded) => {
-      if (cancelled) {
-        loaded.dispose();
-        return;
-      }
-      const img = loaded.image as { width?: number; height?: number } | undefined;
-      if (img?.width && img?.height) {
-        setAspect(Math.min(1.6, Math.max(0.5, img.width / img.height)));
-      }
-      (texture as THREE.Texture).image = loaded.image;
-      texture.needsUpdate = true;
+    setLoadedTexture((prev) => {
+      prev?.dispose();
+      return null;
     });
-    return () => {
-      cancelled = true;
-      texture.dispose();
-    };
-  }, [texture, image]);
+    if (!image) return undefined;
 
-  return { texture, aspect };
+    let active = true;
+    const cancel = loadSceneTexture(
+      image,
+      (result) => {
+        if (!active) {
+          result.texture.dispose();
+          return;
+        }
+        setAspect(Math.min(1.6, Math.max(0.5, result.width / result.height)));
+        setLoadedTexture((prev) => {
+          prev?.dispose();
+          return result.texture;
+        });
+      },
+      () => {
+        if (!active) return;
+        setAspect(CARD_ASPECT);
+      },
+    );
+
+    return () => {
+      active = false;
+      cancel();
+      setLoadedTexture((prev) => {
+        prev?.dispose();
+        return null;
+      });
+    };
+  }, [image]);
+
+  return { texture: loadedTexture ?? fallbackTexture, aspect };
 }
 
-function Standee({ token }: { token: Token }) {
+function Standee({ token, shadowY }: { token: Token; shadowY: number }) {
   const { texture, aspect } = useCardTexture(token.name, token.color, token.image);
   const w = STANDEE_H * aspect;
   const elevation = token.height / FEET_PER_CELL;
   return (
     <group position={[token.x, 0, token.z]}>
-      <mesh rotation-x={-Math.PI / 2} position-y={0.01}>
+      <mesh rotation-x={-Math.PI / 2} position-y={shadowY}>
         <circleGeometry args={[0.35, 24]} />
         <meshBasicMaterial color="#000" transparent opacity={0.35} />
       </mesh>
-      {token.height > 0 && <Line points={[[0, 0.01, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
+      {token.height > 0 && <Line points={[[0, shadowY, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
       <Billboard position-y={elevation + STANDEE_H / 2} lockX lockZ>
         <mesh>
           <planeGeometry args={[w, STANDEE_H]} />
-          <meshStandardMaterial map={texture} transparent alphaTest={0.1} side={THREE.DoubleSide} roughness={0.9} />
+          <meshStandardMaterial key={texture.uuid} map={texture} transparent alphaTest={0.1} side={THREE.DoubleSide} roughness={0.9} />
         </mesh>
         {token.height > 0 && (
           <Text position={[0, STANDEE_H / 2 + 0.2, 0]} fontSize={0.22} color="#2b2118" outlineWidth={0.02} outlineColor="#f4ead5">
@@ -99,26 +118,41 @@ function Standee({ token }: { token: Token }) {
   );
 }
 
-function MapFloorPlane({ map, y }: { map: MapFloor; y: number }) {
+function MapFloorPlane({ map, y, order }: { map: MapFloor; y: number; order: number }) {
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin("anonymous");
-    loader.load(map.url, (loaded) => {
-      if (cancelled) {
-        loaded.dispose();
-        return;
-      }
-      loaded.colorSpace = THREE.SRGBColorSpace;
-      setTexture((prev) => {
-        prev?.dispose();
-        return loaded;
-      });
+    setTexture((prev) => {
+      prev?.dispose();
+      return null;
     });
+    if (!map.url) return undefined;
+
+    let active = true;
+    const cancel = loadSceneTexture(
+      map.url,
+      (result) => {
+        if (!active) {
+          result.texture.dispose();
+          return;
+        }
+        setTexture((prev) => {
+          prev?.dispose();
+          return result.texture;
+        });
+      },
+      () => {
+        if (!active) return;
+        setTexture((prev) => {
+          prev?.dispose();
+          return null;
+        });
+      },
+    );
+
     return () => {
-      cancelled = true;
+      active = false;
+      cancel();
       setTexture((prev) => {
         prev?.dispose();
         return null;
@@ -126,18 +160,35 @@ function MapFloorPlane({ map, y }: { map: MapFloor; y: number }) {
     };
   }, [map.url]);
 
+  const width = Math.max(0.01, map.width * Math.abs(map.scaleX));
+  const height = Math.max(0.01, map.height * Math.abs(map.scaleY));
+  const posX = map.offsetX * map.scaleX;
+  const posZ = map.offsetZ * map.scaleY;
+
   return (
     <group position={[map.x, y, map.z]} rotation-y={-THREE.MathUtils.degToRad(map.rotationDeg)}>
-      <group scale={[map.scaleX, 1, map.scaleY]}>
-        <mesh position={[map.offsetX, 0, map.offsetZ]} rotation-x={-Math.PI / 2}>
-          <planeGeometry args={[map.width, map.height]} />
-          {texture ? (
-            <meshStandardMaterial map={texture} transparent side={THREE.DoubleSide} roughness={1} />
-          ) : (
-            <meshStandardMaterial color="#cfc3a6" side={THREE.DoubleSide} roughness={1} />
-          )}
-        </mesh>
-      </group>
+      <mesh
+        position={[posX, 0, posZ]}
+        rotation-x={-Math.PI / 2}
+        scale={[map.scaleX < 0 ? -1 : 1, map.scaleY < 0 ? -1 : 1, 1]}
+        renderOrder={order}
+      >
+        <planeGeometry args={[width, height]} />
+        {texture ? (
+          <meshStandardMaterial
+            key={texture.uuid}
+            color="#ffffff"
+            map={texture}
+            transparent
+            side={THREE.DoubleSide}
+            roughness={1}
+            polygonOffset
+            polygonOffsetFactor={-1}
+          />
+        ) : (
+          <meshStandardMaterial key="fallback" color="#cfc3a6" side={THREE.DoubleSide} roughness={1} />
+        )}
+      </mesh>
     </group>
   );
 }
@@ -230,7 +281,8 @@ export default function StandeeScene() {
     () => [gridCenterX, 0, gridCenterZ],
     [gridCenterX, gridCenterZ],
   );
-  const gridY = maps.length > 0 ? maps.length * 0.001 + 0.003 : 0.005;
+  const gridY = 0.005 + maps.length * 0.001;
+  const shadowY = 0.008 + maps.length * 0.001;
   const chipLabel = source === "owlbear"
     ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
     : `Demo tokens — ${initializationError !== null ? "Owlbear initialization failed" : demoReason}`;
@@ -241,14 +293,11 @@ export default function StandeeScene() {
         <color attach="background" args={["#e9e1cf"]} />
         <hemisphereLight args={["#fff8e7", "#8a7a5c", 1.2]} />
         <directionalLight position={[5, 10, 4]} intensity={1.4} />
-        {maps.length === 0 ? (
-          <mesh rotation-x={-Math.PI / 2} position={[gridCenterX, 0, gridCenterZ]}>
-            <planeGeometry args={[grid.size, grid.size]} />
-            <meshStandardMaterial color="#cfc3a6" roughness={1} />
-          </mesh>
-        ) : (
-          maps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={idx * 0.001} />)
-        )}
+        <mesh rotation-x={-Math.PI / 2} position={[gridCenterX, 0, gridCenterZ]}>
+          <planeGeometry args={[grid.size, grid.size]} />
+          <meshStandardMaterial color="#cfc3a6" roughness={1} />
+        </mesh>
+        {maps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={0.002 + idx * 0.001} order={idx + 1} />)}
         <Grid
           args={[grid.size, grid.size]}
           cellSize={grid.size / grid.divisions}
@@ -258,7 +307,7 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
-        {tokens.map((t) => <Standee key={t.id} token={t} />)}
+        {tokens.map((t) => <Standee key={t.id} token={t} shadowY={shadowY} />)}
         <OrbitControls
           ref={controls}
           makeDefault

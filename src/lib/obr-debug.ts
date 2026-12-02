@@ -1,40 +1,221 @@
 // Read-only Owlbear inspection: only get* calls, never add/update/delete.
+import type { Image, Item } from "@owlbear-rodeo/sdk";
 import OBR, { obrReady } from "./obr-sdk";
+import { buildSceneFromItems, waitForSceneReady } from "./scene-data";
+
+export const DEBUG_TIMEOUT_MS = 10_000;
+
+export type DebugStepId =
+  | "scene_ready"
+  | "items_read"
+  | "map_found"
+  | "image_fetched"
+  | "downscaled"
+  | "texture_created";
+
+export type DebugStepStatus = "pending" | "running" | "ok" | "fallback" | "failed";
+
+export type DebugTimelineStep = {
+  id: DebugStepId;
+  label: string;
+  status: DebugStepStatus;
+  detail?: string;
+};
 
 export type DebugItem = { id: string; type: string; layer: string; zIndex: number; points?: number; metadataKeys: string[] };
 export type DebugGroup = { type: string; layer: string; count: number };
+export type DebugMapItem = {
+  id: string;
+  name: string;
+  url: string;
+  imageWidth: number;
+  imageHeight: number;
+  x: number;
+  z: number;
+  scaleX: number;
+  scaleY: number;
+  rotation: number;
+  gridDpi: number;
+};
+export type DebugTokenItem = {
+  id: string;
+  name: string;
+  layer: string;
+  url: string;
+  x: number;
+  z: number;
+  height: number;
+};
+
 export type DebugData =
   | { available: false }
-  | { available: true; role: string; dpi: number; scale: string; gridType: string; total: number; groups: DebugGroup[]; relevant: DebugItem[] };
+  | {
+      available: true;
+      role: string;
+      dpi: number;
+      scale: string;
+      gridType: string;
+      total: number;
+      groups: DebugGroup[];
+      relevant: DebugItem[];
+      maps: DebugMapItem[];
+      tokens: DebugTokenItem[];
+      steps: DebugTimelineStep[];
+    };
 
-export async function loadDebugData(): Promise<DebugData> {
-  try {
-  if (!OBR.isAvailable) return { available: false };
-  await obrReady();
-  const [role, dpi, scale, gridType, items] = await Promise.all([
-    OBR.player.getRole(),
-    OBR.scene.grid.getDpi(),
-    OBR.scene.grid.getScale(),
-    OBR.scene.grid.getType(),
-    OBR.scene.items.getItems(),
-  ]);
-  const map = new Map<string, DebugGroup>();
-  const relevant: DebugItem[] = [];
-  for (const i of items) {
-    const k = `${i.type}|${i.layer}`;
-    const g = map.get(k) ?? { type: i.type, layer: i.layer, count: 0 };
-    g.count++;
-    map.set(k, g);
-    if (i.type === "WALL" || i.layer === "FOG") {
-      const pts = (i as { points?: unknown }).points;
-      const d: DebugItem = { id: i.id, type: i.type, layer: i.layer, zIndex: i.zIndex, metadataKeys: Object.keys(i.metadata ?? {}) };
-      if (Array.isArray(pts)) d.points = pts.length;
-      relevant.push(d);
+export function createInitialDebugSteps(): DebugTimelineStep[] {
+  return [
+    { id: "scene_ready", label: "scene ready", status: "pending" },
+    { id: "items_read", label: "items read", status: "pending" },
+    { id: "map_found", label: "map found", status: "pending" },
+    { id: "image_fetched", label: "image fetched", status: "pending" },
+    { id: "downscaled", label: "downscaled", status: "pending" },
+    { id: "texture_created", label: "texture created", status: "pending" },
+  ];
+}
+
+export async function loadDebugData(options?: {
+  onProgress?: (steps: DebugTimelineStep[]) => void;
+  timeoutMs?: number;
+}): Promise<DebugData> {
+  const steps = createInitialDebugSteps();
+  const timeoutMs = options?.timeoutMs ?? DEBUG_TIMEOUT_MS;
+
+  const updateStep = (id: DebugStepId, status: DebugStepStatus, detail?: string) => {
+    const step = steps.find((s) => s.id === id);
+    if (!step) return;
+    step.status = status;
+    if (detail !== undefined) step.detail = detail;
+    else delete step.detail;
+    options?.onProgress?.(steps.map((s) => ({ ...s })));
+  };
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const active = steps.find((s) => s.status === "running");
+      const activeLabel = active?.label ?? "Owlbear debug load";
+      if (active) updateStep(active.id, "failed", `Timed out after ${timeoutMs / 1000}s`);
+      reject(new Error(`Timed out after ${timeoutMs / 1000}s at step "${activeLabel}"`));
+    }, timeoutMs);
+  });
+
+  const run = async (): Promise<DebugData> => {
+    if (!OBR.isAvailable) return { available: false };
+
+    updateStep("scene_ready", "running");
+    try {
+      await obrReady();
+      const ready = await waitForSceneReady();
+      if (!ready) throw new Error("Owlbear scene is not ready");
+      updateStep("scene_ready", "ok");
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      updateStep("scene_ready", "failed", msg);
+      throw new Error(`Owlbear initialization failed: ${msg}`, { cause: error });
     }
-  }
-  const groups = [...map.values()].sort((a, b) => b.count - a.count);
-  return { available: true, role, dpi, scale: scale.raw, gridType, total: items.length, groups, relevant };
-  } catch (error) {
-    throw new Error(`Owlbear initialization failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+
+    let role = "";
+    let dpi = 150;
+    let scaleRaw = "";
+    let gridType = "";
+    let items: Item[] = [];
+
+    updateStep("items_read", "running");
+    try {
+      const [r, d, s, gt, it] = await Promise.all([
+        OBR.player.getRole(),
+        OBR.scene.grid.getDpi(),
+        OBR.scene.grid.getScale(),
+        OBR.scene.grid.getType(),
+        OBR.scene.items.getItems(),
+      ]);
+      role = r;
+      dpi = d;
+      scaleRaw = s.raw;
+      gridType = gt;
+      items = it;
+      updateStep("items_read", "ok", `${items.length} items`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      updateStep("items_read", "failed", msg);
+      throw new Error(`Owlbear initialization failed: ${msg}`, { cause: error });
+    }
+
+    const safeDpi = typeof dpi === "number" && Number.isFinite(dpi) && dpi > 0 ? dpi : 150;
+
+    let maps: DebugMapItem[] = [];
+    updateStep("map_found", "running");
+    try {
+      const rawMaps = items.filter((i): i is Image => i.type === "IMAGE" && i.layer === "MAP");
+      maps = [...rawMaps]
+        .sort((a, b) => a.zIndex - b.zIndex)
+        .map((i) => ({
+          id: i.id,
+          name: i.name || "Map",
+          url: i.image?.url ?? "",
+          imageWidth: i.image?.width ?? 0,
+          imageHeight: i.image?.height ?? 0,
+          x: i.position.x / safeDpi,
+          z: i.position.y / safeDpi,
+          scaleX: i.scale?.x ?? 1,
+          scaleY: i.scale?.y ?? 1,
+          rotation: i.rotation ?? 0,
+          gridDpi: i.grid?.dpi ?? safeDpi,
+        }));
+      updateStep("map_found", "ok", `${maps.length} map item${maps.length === 1 ? "" : "s"}`);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      updateStep("map_found", "failed", msg);
+      throw new Error(`Owlbear initialization failed: ${msg}`, { cause: error });
+    }
+
+    const groupMap = new Map<string, DebugGroup>();
+    const relevant: DebugItem[] = [];
+    for (const i of items) {
+      const k = `${i.type}|${i.layer}`;
+      const g = groupMap.get(k) ?? { type: i.type, layer: i.layer, count: 0 };
+      g.count++;
+      groupMap.set(k, g);
+      if (i.type === "WALL" || i.layer === "FOG") {
+        const pts = (i as { points?: unknown }).points;
+        const d: DebugItem = { id: i.id, type: i.type, layer: i.layer, zIndex: i.zIndex, metadataKeys: Object.keys(i.metadata ?? {}) };
+        if (Array.isArray(pts)) d.points = pts.length;
+        relevant.push(d);
+      }
+    }
+    const groups = [...groupMap.values()].sort((a, b) => b.count - a.count);
+
+    const layerById = new Map(items.map((i) => [i.id, i.layer]));
+    const scene = buildSceneFromItems(items, safeDpi);
+    const tokens: DebugTokenItem[] = scene.tokens.map((t) => ({
+      id: t.id,
+      name: t.name,
+      layer: layerById.get(t.id) ?? "CHARACTER",
+      url: t.image ?? "",
+      x: t.x,
+      z: t.z,
+      height: t.height,
+    }));
+
+    return {
+      available: true,
+      role,
+      dpi,
+      scale: scaleRaw,
+      gridType,
+      total: items.length,
+      groups,
+      relevant,
+      maps,
+      tokens,
+      steps: steps.map((s) => ({ ...s })),
+    };
+  };
+
+  try {
+    return await Promise.race([run(), timeoutPromise]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
 }
