@@ -1,3 +1,6 @@
 - [x] Check stable SDK version, dependency consistency, loading settings, and circular imports.
 - [x] Centralize the static SDK import, fix EventEmitter resolution, and enable source maps.
 - [x] Preserve full initialization stacks in the existing error panel and verify the changes.
+- [x] Use separate portrait metadata with still-image and video-first-frame fallbacks.
+- [x] Add a tap-to-open GM-only portrait and height editor.
+- [x] Show token portrait status in the Debug tab and verify the flows.

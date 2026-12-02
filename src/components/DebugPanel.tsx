@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { getMapDiagnostics, subscribeMapDiagnostics } from "@/components/map-diagnostics";
 import {
   createInitialDebugSteps,
   loadDebugData,
@@ -6,6 +7,7 @@ import {
   type DebugStepStatus,
   type DebugTimelineStep,
 } from "@/lib/obr-debug";
+import { PORTRAIT_STATUS_LABELS } from "@/lib/scene-data";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
 import {
   formatTextureStatus,
@@ -38,6 +40,7 @@ export default function DebugPanel() {
   const [copied, setCopied] = useState("");
   const [, setTextureVersion] = useState(0);
   const requestIdRef = useRef(0);
+  const mapDiagById = useSyncExternalStore(subscribeMapDiagnostics, getMapDiagnostics, getMapDiagnostics);
 
   useEffect(() => subscribeTextureStatuses(() => setTextureVersion((v) => v + 1)), []);
 
@@ -125,9 +128,11 @@ export default function DebugPanel() {
       maps: data.maps.map((m) => ({
         ...m,
         textureStatus: formatTextureStatus(getTextureStatus(m.url)),
+        webgl: mapDiagById[m.id] ?? null,
       })),
       tokens: data.tokens.map((t) => ({
         ...t,
+        portraitLabel: PORTRAIT_STATUS_LABELS[t.portraitStatus],
         textureStatus: formatTextureStatus(getTextureStatus(t.url)),
       })),
       items: data.relevant.slice(0, 50),
@@ -153,7 +158,6 @@ export default function DebugPanel() {
         </button>
         {copied && <span className="self-center text-muted-foreground" role="status">{copied}</span>}
       </div>
-
       <section className="mb-6">
         <h2 className="mb-2 font-semibold">Loading timeline</h2>
         <ol className="space-y-1 font-mono text-xs">
@@ -188,21 +192,29 @@ export default function DebugPanel() {
             <thead className="text-muted-foreground"><tr><th>Type</th><th>Layer</th><th className="text-right">Count</th></tr></thead>
             <tbody>{data.groups.map((g) => <tr key={`${g.type}|${g.layer}`}><td>{g.type}</td><td>{g.layer}</td><td className="text-right">{g.count}</td></tr>)}</tbody>
           </table>
-
           <h2 className="mb-2 font-semibold">Map floor ({data.maps.length})</h2>
           {data.maps.length === 0 ? (
             <p className="mb-6 text-muted-foreground">No IMAGE items on MAP layer.</p>
           ) : (
             <ul className="mb-6 space-y-2">
-              {data.maps.map((m) => (
-                <li key={m.id} className="rounded-md border border-border bg-card p-2 font-mono text-xs break-all select-text">
-                  <div>name: {m.name} (id: {m.id})</div>
-                  <div>url: {m.url || "—"}</div>
-                  <div>image size: {m.imageWidth}×{m.imageHeight} px · grid dpi: {m.gridDpi} · scale: ({m.scaleX}, {m.scaleY}) · rot: {m.rotation}°</div>
-                  <div>position (cells): ({m.x.toFixed(2)}, {m.z.toFixed(2)})</div>
-                  <div>texture status: {formatTextureStatus(getTextureStatus(m.url))}</div>
-                </li>
-              ))}
+              {data.maps.map((m) => {
+                const diag = mapDiagById[m.id];
+                return (
+                  <li key={m.id} className="rounded-md border border-border bg-card p-2 font-mono text-xs break-all select-text">
+                    <div>name: {m.name} (id: {m.id})</div>
+                    <div>url: {m.url || "—"}</div>
+                    <div>image size: {m.imageWidth}×{m.imageHeight} px · grid dpi: {m.gridDpi} · scale: ({m.scaleX}, {m.scaleY}) · rot: {m.rotation}°</div>
+                    <div>position (cells): ({m.x.toFixed(2)}, {m.z.toFixed(2)})</div>
+                    <div>texture status: {formatTextureStatus(getTextureStatus(m.url))}</div>
+                    {diag && (
+                      <div>
+                        webgl: {diag.material} · texture: {diag.textureSize} · maxTextureSize: {diag.maxTextureSize ?? "—"} · loaded: {diag.loaded ? "yes" : "no"}
+                        {diag.error ? ` · error: ${diag.error}` : ""}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
 
@@ -213,7 +225,7 @@ export default function DebugPanel() {
             <ul className="mb-6 space-y-2">
               {data.tokens.map((t) => (
                 <li key={t.id} className="rounded-md border border-border bg-card p-2 font-mono text-xs break-all select-text">
-                  <div>name: {t.name} (layer: {t.layer})</div>
+                  <div>name: {t.name} (layer: {t.layer}) · portrait: {PORTRAIT_STATUS_LABELS[t.portraitStatus]}</div>
                   <div>image url: {t.url || "—"}</div>
                   <div>position (cells): ({t.x.toFixed(2)}, {t.z.toFixed(2)}) · height: {t.height} ft</div>
                   <div>texture status: {formatTextureStatus(getTextureStatus(t.url))}</div>
@@ -221,7 +233,6 @@ export default function DebugPanel() {
               ))}
             </ul>
           )}
-
           <h2 className="mb-2 font-semibold">Walls and fog items ({data.relevant.length})</h2>
           {data.relevant.length === 0 ? <p className="text-muted-foreground">None.</p> : (
             <ul className="space-y-2">

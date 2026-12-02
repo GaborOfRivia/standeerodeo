@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Grid, OrbitControls, Billboard, Text, Line } from "@react-three/drei";
+import { Grid, OrbitControls, Text, Line } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
+import TokenPanel from "@/components/TokenPanel";
+import { removeMapDiagnostic, setMapDiagnostic } from "@/components/map-diagnostics";
 import {
   FEET_PER_CELL,
   MOCK_GRID,
   MOCK_TOKENS,
+  loadPlayerRole,
   subscribeSceneData,
   type GridInfo,
   type MapFloor,
@@ -18,11 +21,12 @@ import { loadSceneTexture } from "@/lib/texture-loader";
 const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
 
-function useCardTexture(name: string, color: string, image?: string) {
-  const [aspect, setAspect] = useState(CARD_ASPECT);
-  const [loadedTexture, setLoadedTexture] = useState<THREE.Texture | null>(null);
+type LoadedArt = { url: string; texture: THREE.Texture; aspect: number };
 
-  const fallbackTexture = useMemo(() => {
+function useCardTexture(token: Token) {
+  const { name, color, textureUrl, textureKind } = token;
+  const [loaded, setLoaded] = useState<LoadedArt | null>(null);
+  const placeholder = useMemo(() => {
     const c = document.createElement("canvas");
     c.width = 256;
     c.height = 360;
@@ -49,61 +53,110 @@ function useCardTexture(name: string, color: string, image?: string) {
     return t;
   }, [name, color]);
 
-  useEffect(() => () => fallbackTexture.dispose(), [fallbackTexture]);
+  useEffect(() => () => placeholder.dispose(), [placeholder]);
 
   useEffect(() => {
-    setAspect(CARD_ASPECT);
-    setLoadedTexture((prev) => {
-      prev?.dispose();
-      return null;
-    });
-    if (!image) return undefined;
+    if (!textureUrl || !textureKind) return;
+    const url = textureUrl;
+    let cancelled = false;
+    let ownedTexture: THREE.Texture | null = null;
+    const disposeLoaded = () => {
+      ownedTexture?.dispose();
+      ownedTexture = null;
+    };
 
-    let active = true;
-    const cancel = loadSceneTexture(
-      image,
-      (result) => {
-        if (!active) {
+    if (textureKind === "image") {
+      const cancel = loadSceneTexture(url, (result) => {
+        if (cancelled) {
           result.texture.dispose();
           return;
         }
-        setAspect(Math.min(1.6, Math.max(0.5, result.width / result.height)));
-        setLoadedTexture((prev) => {
-          prev?.dispose();
-          return result.texture;
+        ownedTexture = result.texture;
+        setLoaded({
+          url,
+          texture: result.texture,
+          aspect: Math.min(1.6, Math.max(0.5, result.width / result.height)),
         });
-      },
-      () => {
-        if (!active) return;
-        setAspect(CARD_ASPECT);
-      },
-    );
+      });
+      return () => {
+        cancelled = true;
+        cancel();
+        disposeLoaded();
+      };
+    }
+
+    // Capture one frame into a canvas; the video element is never played or rendered.
+    const video = document.createElement("video");
+    video.crossOrigin = "anonymous";
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    const captureFrame = () => {
+      if (cancelled || video.videoWidth === 0 || video.videoHeight === 0) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      try {
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      } catch {
+        return;
+      }
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      ownedTexture = texture;
+      setLoaded({
+        url,
+        texture,
+        aspect: Math.min(1.6, Math.max(0.5, canvas.width / canvas.height)),
+      });
+      video.pause();
+      video.removeEventListener("loadeddata", captureFrame);
+    };
+    video.addEventListener("loadeddata", captureFrame);
+    video.src = url;
+    video.load();
 
     return () => {
-      active = false;
-      cancel();
-      setLoadedTexture((prev) => {
-        prev?.dispose();
-        return null;
-      });
+      cancelled = true;
+      video.removeEventListener("loadeddata", captureFrame);
+      video.removeAttribute("src");
+      video.load();
+      disposeLoaded();
     };
-  }, [image]);
+  }, [textureUrl, textureKind]);
 
-  return { texture: loadedTexture ?? fallbackTexture, aspect };
+  const active = loaded?.url === textureUrl ? loaded : null;
+  return { texture: active?.texture ?? placeholder, aspect: active?.aspect ?? CARD_ASPECT };
 }
 
-function Standee({ token, shadowY }: { token: Token; shadowY: number }) {
-  const { texture, aspect } = useCardTexture(token.name, token.color, token.image);
+function Standee({ token, shadowY, onSelect }: { token: Token; shadowY: number; onSelect: (id: string) => void }) {
+  const { texture, aspect } = useCardTexture(token);
   const w = STANDEE_H * aspect;
   const elevation = token.height / FEET_PER_CELL;
+  const card = useRef<THREE.Group>(null);
+  // Turn only the card around Y toward the camera; keep the last angle when looking straight down.
+  useFrame(({ camera }) => {
+    const dx = camera.position.x - token.x;
+    const dz = camera.position.z - token.z;
+    if (card.current && dx * dx + dz * dz > 0.01) card.current.rotation.y = Math.atan2(dx, dz);
+  });
   return (
-    <group position={[token.x, 0, token.z]}>
+    <group
+      position={[token.x, 0, token.z]}
+      onClick={(event) => {
+        if (event.delta > 6) return;
+        event.stopPropagation();
+        onSelect(token.id);
+      }}
+    >
       <mesh rotation-x={-Math.PI / 2} position-y={shadowY}>
         <circleGeometry args={[0.35, 24]} />
         <meshBasicMaterial color="#000" transparent opacity={0.35} />
       </mesh>
       {token.height > 0 && <Line points={[[0, shadowY, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
-      <Billboard position-y={elevation + STANDEE_H / 2} lockX lockZ>
+      <group ref={card} position-y={elevation + STANDEE_H / 2}>
         <mesh>
           <planeGeometry args={[w, STANDEE_H]} />
           <meshStandardMaterial key={texture.uuid} map={texture} transparent alphaTest={0.1} side={THREE.DoubleSide} roughness={0.9} />
@@ -113,20 +166,38 @@ function Standee({ token, shadowY }: { token: Token; shadowY: number }) {
             {`${token.height} ft`}
           </Text>
         )}
-      </Billboard>
+      </group>
     </group>
   );
 }
 
+const MAP_MATERIAL = "MeshBasicMaterial";
+
 function MapFloorPlane({ map, y, order }: { map: MapFloor; y: number; order: number }) {
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
+  const gl = useThree((s) => s.gl);
 
   useEffect(() => {
+    const maxTex = gl.capabilities.maxTextureSize;
+    setMapDiagnostic(map.id, {
+      url: map.url,
+      maxTextureSize: maxTex,
+      loaded: false,
+      material: MAP_MATERIAL,
+      error: "",
+      naturalSize: map.imageWidth && map.imageHeight ? `${map.imageWidth} x ${map.imageHeight}` : "—",
+      textureSize: "—",
+    });
     setTexture((prev) => {
       prev?.dispose();
       return null;
     });
-    if (!map.url) return undefined;
+    if (!map.url) {
+      setMapDiagnostic(map.id, { error: "Missing image URL" });
+      return () => {
+        removeMapDiagnostic(map.id);
+      };
+    }
 
     let active = true;
     const cancel = loadSceneTexture(
@@ -136,29 +207,38 @@ function MapFloorPlane({ map, y, order }: { map: MapFloor; y: number; order: num
           result.texture.dispose();
           return;
         }
+        setMapDiagnostic(map.id, {
+          loaded: true,
+          textureSize: `${result.width} x ${result.height}`,
+          error: "",
+        });
         setTexture((prev) => {
           prev?.dispose();
           return result.texture;
         });
       },
-      () => {
+      (reason) => {
         if (!active) return;
+        setMapDiagnostic(map.id, { loaded: false, error: reason });
         setTexture((prev) => {
           prev?.dispose();
           return null;
         });
       },
     );
-
+    const onLost = () => setMapDiagnostic(map.id, { error: "WebGL context lost" });
+    gl.domElement.addEventListener("webglcontextlost", onLost);
     return () => {
       active = false;
       cancel();
+      gl.domElement.removeEventListener("webglcontextlost", onLost);
+      removeMapDiagnostic(map.id);
       setTexture((prev) => {
         prev?.dispose();
         return null;
       });
     };
-  }, [map.url]);
+  }, [map.url, map.id, gl]);
 
   const width = Math.max(0.01, map.width * Math.abs(map.scaleX));
   const height = Math.max(0.01, map.height * Math.abs(map.scaleY));
@@ -175,18 +255,17 @@ function MapFloorPlane({ map, y, order }: { map: MapFloor; y: number; order: num
       >
         <planeGeometry args={[width, height]} />
         {texture ? (
-          <meshStandardMaterial
+          <meshBasicMaterial
             key={texture.uuid}
-            color="#ffffff"
             map={texture}
+            toneMapped={false}
             transparent
             side={THREE.DoubleSide}
-            roughness={1}
             polygonOffset
             polygonOffsetFactor={-1}
           />
         ) : (
-          <meshStandardMaterial key="fallback" color="#cfc3a6" side={THREE.DoubleSide} roughness={1} />
+          <meshBasicMaterial key="plain" color="#cfc3a6" toneMapped={false} side={THREE.DoubleSide} />
         )}
       </mesh>
     </group>
@@ -255,6 +334,8 @@ export default function StandeeScene() {
   const [maps, setMaps] = useState<MapFloor[]>([]);
   const [grid, setGrid] = useState<GridInfo>(MOCK_GRID);
   const [source, setSource] = useState<"owlbear" | "mock">("mock");
+  const [role, setRole] = useState<"GM" | "PLAYER">();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
@@ -275,6 +356,16 @@ export default function StandeeScene() {
     );
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    loadPlayerRole().then((nextRole) => {
+      if (active) setRole(nextRole);
+    }).catch((error: unknown) => {
+      if (active) setInitializationError(error);
+    });
+    return () => { active = false; };
+  }, []);
+
   const gridCenterX = grid.centerX ?? 0;
   const gridCenterZ = grid.centerZ ?? 0;
   const focusCenter = useMemo<[number, number, number]>(
@@ -283,6 +374,7 @@ export default function StandeeScene() {
   );
   const gridY = 0.005 + maps.length * 0.001;
   const shadowY = 0.008 + maps.length * 0.001;
+  const selectedToken = tokens.find((token) => token.id === selectedId);
   const chipLabel = source === "owlbear"
     ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
     : `Demo tokens — ${initializationError !== null ? "Owlbear initialization failed" : demoReason}`;
@@ -307,7 +399,7 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
-        {tokens.map((t) => <Standee key={t.id} token={t} shadowY={shadowY} />)}
+        {tokens.map((t) => <Standee key={t.id} token={t} shadowY={shadowY} onSelect={setSelectedId} />)}
         <OrbitControls
           ref={controls}
           makeDefault
@@ -340,9 +432,10 @@ export default function StandeeScene() {
         </svg>
         <span className="hidden sm:inline">{topDown ? "Tilt" : "Top-down"}</span>
       </button>
-      <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
+      {selectedToken && <TokenPanel token={selectedToken} role={role} onClose={() => setSelectedId(null)} />}
+      {!selectedToken && <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
         Drag to orbit · Pinch to zoom · Two fingers to pan
-      </p>
+      </p>}
     </div>
   );
 }

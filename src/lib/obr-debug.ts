@@ -1,7 +1,7 @@
 // Read-only Owlbear inspection: only get* calls, never add/update/delete.
 import type { Image, Item } from "@owlbear-rodeo/sdk";
 import OBR, { obrReady } from "./obr-sdk";
-import { buildSceneFromItems, waitForSceneReady } from "./scene-data";
+import { buildSceneFromItems, getTokenArt, getTokenLabel, waitForSceneReady, type PortraitStatus } from "./scene-data";
 
 export const DEBUG_TIMEOUT_MS = 10_000;
 
@@ -45,6 +45,7 @@ export type DebugTokenItem = {
   x: number;
   z: number;
   height: number;
+  portraitStatus: PortraitStatus;
 };
 
 export type DebugData =
@@ -114,7 +115,6 @@ export async function loadDebugData(options?: {
       updateStep("scene_ready", "failed", msg);
       throw new Error(`Owlbear initialization failed: ${msg}`, { cause: error });
     }
-
     let role = "";
     let dpi = 150;
     let scaleRaw = "";
@@ -152,7 +152,7 @@ export async function loadDebugData(options?: {
         .sort((a, b) => a.zIndex - b.zIndex)
         .map((i) => ({
           id: i.id,
-          name: i.name || "Map",
+          name: getTokenLabel(i),
           url: i.image?.url ?? "",
           imageWidth: i.image?.width ?? 0,
           imageHeight: i.image?.height ?? 0,
@@ -186,17 +186,22 @@ export async function loadDebugData(options?: {
     }
     const groups = [...groupMap.values()].sort((a, b) => b.count - a.count);
 
-    const layerById = new Map(items.map((i) => [i.id, i.layer]));
+    const itemById = new Map(items.map((i) => [i.id, i]));
     const scene = buildSceneFromItems(items, safeDpi);
-    const tokens: DebugTokenItem[] = scene.tokens.map((t) => ({
-      id: t.id,
-      name: t.name,
-      layer: layerById.get(t.id) ?? "CHARACTER",
-      url: t.image ?? "",
-      x: t.x,
-      z: t.z,
-      height: t.height,
-    }));
+    const tokens: DebugTokenItem[] = scene.tokens.map((t) => {
+      const rawItem = itemById.get(t.id);
+      const portraitStatus = rawItem && rawItem.type === "IMAGE" ? getTokenArt(rawItem as Image).portraitStatus : t.portraitStatus;
+      return {
+        id: t.id,
+        name: t.name,
+        layer: rawItem?.layer ?? "CHARACTER",
+        url: t.textureUrl ?? "",
+        x: t.x,
+        z: t.z,
+        height: t.height,
+        portraitStatus,
+      };
+    });
 
     return {
       available: true,

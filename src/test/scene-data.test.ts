@@ -138,7 +138,9 @@ describe("scene-data", () => {
       x: 2,
       z: 1,
       height: 15,
-      image: "https://example.com/hero.png",
+      textureUrl: "https://example.com/hero.png",
+      textureKind: "image",
+      portraitStatus: "image",
     });
     expect(scene.tokens[1]).toMatchObject({
       id: "mount-1",
@@ -154,6 +156,43 @@ describe("scene-data", () => {
       z: 0,
       height: 0,
     });
+  });
+
+  it("prefers standee/portrait metadata over the top-down token image", () => {
+    const item = makeImageItem({
+      metadata: { "standee/portrait": "https://example.com/portrait.jpg" },
+      image: { width: 150, height: 150, mime: "video/mp4", url: "https://example.com/token.mp4" },
+    });
+    expect(buildSceneFromItems([item], 150).tokens[0]).toMatchObject({
+      textureUrl: "https://example.com/portrait.jpg",
+      textureKind: "image",
+      portraitStatus: "portrait",
+    });
+  });
+
+  it("uses a still item.image only when no custom portrait exists", () => {
+    const item = makeImageItem({ image: { width: 150, height: 150, mime: "image/webp", url: "https://example.com/token.webp" } });
+    expect(buildSceneFromItems([item], 150).tokens[0]).toMatchObject({
+      textureUrl: "https://example.com/token.webp",
+      textureKind: "image",
+      portraitStatus: "image",
+    });
+  });
+
+  it("marks video token art for a one-frame canvas capture", () => {
+    const item = makeImageItem({ image: { width: 150, height: 150, mime: "video/mp4", url: "https://example.com/token.mp4" } });
+    expect(buildSceneFromItems([item], 150).tokens[0]).toMatchObject({
+      textureUrl: "https://example.com/token.mp4",
+      textureKind: "video",
+      portraitStatus: "video",
+    });
+  });
+
+  it("keeps the letter placeholder for unsupported token art", () => {
+    const item = makeImageItem({ image: { width: 150, height: 150, mime: "application/octet-stream", url: "https://example.com/token.bin" } });
+    const token = buildSceneFromItems([item], 150).tokens[0];
+    expect(token).toMatchObject({ portraitStatus: "placeholder" });
+    expect(token).not.toHaveProperty("textureUrl");
   });
 
   it("extracts MAP IMAGE floor plane with position, scale, rotation, dimensions, and item.grid.dpi", () => {
