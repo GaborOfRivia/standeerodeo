@@ -244,7 +244,7 @@ export async function loadSceneData(): Promise<SceneData> {
     await obrReady();
     const sceneReady = await waitForSceneReady();
     if (!sceneReady) {
-      return { tokens: MOCK_TOKENS, maps: [], grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" };
+      return { tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" };
     }
     const [items, dpi] = await Promise.all([OBR.scene.items.getItems(), OBR.scene.grid.getDpi()]);
     return buildSceneFromItems(items, dpi);
