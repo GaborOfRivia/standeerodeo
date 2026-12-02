@@ -1,4 +1,5 @@
 import type { Image, Item } from "@owlbear-rodeo/sdk";
+import { buildFogPathSegments, type WallSegment } from "./wall-geometry";
 import OBR, { obrReady } from "./obr-sdk";
 
 export type PortraitStatus = "portrait" | "image" | "video" | "placeholder";
@@ -27,7 +28,7 @@ export type MapFloor = {
   rotationDeg: number;
 };
 export type GridInfo = { size: number; divisions: number; centerX?: number; centerZ?: number };
-export type SceneData = { tokens: Token[]; maps: MapFloor[]; grid: GridInfo; source: "owlbear" | "mock"; reason?: string };
+export type SceneData = { tokens: Token[]; maps: MapFloor[]; walls: WallSegment[]; wallItemCount: number; grid: GridInfo; source: "owlbear" | "mock"; reason?: string };
 
 export const MOCK_GRID: GridInfo = { size: 20, divisions: 20 };
 export const MOCK_TOKENS: Token[] = [
@@ -195,7 +196,9 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
       };
     });
 
-  return { tokens, maps, grid: computeSceneGrid(tokens, maps), source: "owlbear" };
+  const wallItems = items.filter((item) => item.type === "PATH" && item.layer === "FOG");
+  const walls = buildFogPathSegments(wallItems, dpi);
+  return { tokens, maps, walls, wallItemCount: wallItems.length, grid: computeSceneGrid(tokens, maps), source: "owlbear" };
 }
 
 function formatInitError(error: unknown): Error {
@@ -236,7 +239,7 @@ async function waitForSceneReady(isCancelled?: () => boolean): Promise<boolean> 
 export async function loadSceneData(): Promise<SceneData> {
   try {
     if (!OBR.isAvailable) {
-      return { tokens: MOCK_TOKENS, maps: [], grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" };
+      return { tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" };
     }
     await obrReady();
     const sceneReady = await waitForSceneReady();
