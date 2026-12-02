@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { getMapDiagnostics, subscribeMapDiagnostics } from "@/components/map-diagnostics";
 import { loadDebugData, type DebugData } from "@/lib/obr-debug";
 import { PORTRAIT_STATUS_LABELS } from "@/lib/scene-data";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
@@ -8,6 +9,7 @@ export default function DebugPanel() {
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState("");
+  const mapDiag = Object.values(useSyncExternalStore(subscribeMapDiagnostics, getMapDiagnostics, getMapDiagnostics));
 
   const refresh = useCallback(() => {
     setLoading(true); setError(null);
@@ -32,6 +34,18 @@ export default function DebugPanel() {
         {copied && <span className="self-center text-muted-foreground" role="status">{copied}</span>}
       </div>
       {error !== null && <ErrorDetails error={error} />}
+      <h2 className="mb-2 font-semibold">Map floor ({mapDiag.length})</h2>
+      {mapDiag.length === 0 ? <p className="mb-6 text-muted-foreground">No map images in the 3D view.</p> : (
+        <pre className="mb-6 select-text whitespace-pre-wrap break-all rounded-md border border-border bg-card p-2 font-mono text-xs">{mapDiag.map((m) => [
+          `url: ${m.url}`,
+          `image naturalWidth x naturalHeight: ${m.naturalSize}`,
+          `texture size: ${m.textureSize}`,
+          `renderer maxTextureSize: ${m.maxTextureSize ?? "—"}`,
+          `texture loaded: ${m.loaded ? "yes" : "no"}`,
+          `material: ${m.material}`,
+          `error: ${m.error || "none"}`,
+        ].join("\n")).join("\n\n")}</pre>
+      )}
       {data && !data.available && <p className="text-muted-foreground">Owlbear Rodeo is not available. Open this as an extension inside Owlbear to see scene data.</p>}
       {data?.available && (
         <>

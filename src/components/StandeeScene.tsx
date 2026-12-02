@@ -5,6 +5,7 @@ import * as THREE from "three";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
 import TokenPanel from "@/components/TokenPanel";
+import { removeMapDiagnostic, setMapDiagnostic } from "@/components/map-diagnostics";
 import {
   FEET_PER_CELL,
   MOCK_GRID,
@@ -172,75 +173,76 @@ function Standee({ token, onSelect }: { token: Token; onSelect: (id: string) => 
 }
 
 const MAX_MAP_TEXTURE = 2048;
+const MAP_MATERIAL = "MeshBasicMaterial";
 
-/** Phones cannot sample very large textures (they render black), so cap the longest side. */
-function downscaleTexture(texture: THREE.Texture): THREE.Texture {
-  const img = texture.image as CanvasImageSource & { width?: number; height?: number } | undefined;
-  const w = img?.width ?? 0;
-  const h = img?.height ?? 0;
-  const longest = Math.max(w, h);
-  if (!img || longest <= MAX_MAP_TEXTURE) return texture;
-  const ratio = MAX_MAP_TEXTURE / longest;
+/** Draw the image through a canvas so its longest side is at most `limit` px, then build the texture. */
+function textureFromImage(img: HTMLImageElement, limit: number): THREE.Texture {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const ratio = Math.min(1, limit / Math.max(w, h, 1));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(w * ratio));
   canvas.height = Math.max(1, Math.round(h * ratio));
   const context = canvas.getContext("2d");
-  if (!context) return texture;
-  try {
-    context.drawImage(img, 0, 0, canvas.width, canvas.height);
-  } catch {
-    return texture;
-  }
-  texture.dispose();
-  return new THREE.CanvasTexture(canvas);
+  if (!context) throw new Error("Canvas 2D context unavailable");
+  context.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 function MapFloorPlane({ map, y }: { map: MapFloor; y: number }) {
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
+  const gl = useThree((s) => s.gl);
 
   useEffect(() => {
+    const maxTex = gl.capabilities.maxTextureSize;
+    const limit = Math.min(MAX_MAP_TEXTURE, maxTex);
+    setMapDiagnostic(map.id, { url: map.url, maxTextureSize: maxTex, loaded: false, material: MAP_MATERIAL, error: "", naturalSize: "—", textureSize: "—" });
     let cancelled = false;
-    const loader = new THREE.TextureLoader();
+    const loader = new THREE.ImageLoader();
     loader.setCrossOrigin("anonymous");
     loader.load(
       map.url,
-      (loaded) => {
-        if (cancelled) {
-          loaded.dispose();
-          return;
+      (img) => {
+        if (cancelled) return;
+        setMapDiagnostic(map.id, { naturalSize: `${img.naturalWidth} x ${img.naturalHeight}` });
+        try {
+          const finalTexture = textureFromImage(img, limit);
+          const c = finalTexture.image as HTMLCanvasElement;
+          setMapDiagnostic(map.id, { loaded: true, textureSize: `${c.width} x ${c.height}` });
+          setTexture((prev) => { prev?.dispose(); return finalTexture; });
+        } catch (error) {
+          setMapDiagnostic(map.id, { error: `Canvas/texture error: ${error instanceof Error ? error.message : String(error)}` });
         }
-        const finalTexture = downscaleTexture(loaded);
-        finalTexture.colorSpace = THREE.SRGBColorSpace;
-        finalTexture.needsUpdate = true;
-        setTexture((prev) => {
-          prev?.dispose();
-          return finalTexture;
-        });
       },
       undefined,
       (error) => {
-        // Keep the plain floor color when the map image cannot be loaded.
+        const msg = error instanceof Event ? `Image load failed (${error.type}); possibly CORS or network` : String(error);
+        setMapDiagnostic(map.id, { error: msg });
         console.warn("Map image failed to load", map.url, error);
       },
     );
+    const onLost = () => setMapDiagnostic(map.id, { error: "WebGL context lost" });
+    gl.domElement.addEventListener("webglcontextlost", onLost);
     return () => {
       cancelled = true;
-      setTexture((prev) => {
-        prev?.dispose();
-        return null;
-      });
+      gl.domElement.removeEventListener("webglcontextlost", onLost);
+      removeMapDiagnostic(map.id);
+      setTexture((prev) => { prev?.dispose(); return null; });
     };
-  }, [map.url]);
+  }, [map.url, map.id, gl]);
 
   return (
     <group position={[map.x, y, map.z]} rotation-y={-THREE.MathUtils.degToRad(map.rotationDeg)}>
       <group scale={[map.scaleX, 1, map.scaleY]}>
-        <mesh position={[map.offsetX, 0, map.offsetZ]} rotation-x={-Math.PI / 2} renderOrder={1}>
+        <mesh position={[map.offsetX, 0, map.offsetZ]} rotation-x={-Math.PI / 2} renderOrder={10}>
           <planeGeometry args={[map.width, map.height]} />
           {texture ? (
-            <meshStandardMaterial map={texture} transparent side={THREE.DoubleSide} roughness={1} polygonOffset polygonOffsetFactor={-1} />
+            <meshBasicMaterial key="tex" map={texture} toneMapped={false} transparent side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} />
           ) : (
-            <meshStandardMaterial color="#cfc3a6" side={THREE.DoubleSide} roughness={1} />
+            <meshBasicMaterial key="plain" color="#cfc3a6" toneMapped={false} side={THREE.DoubleSide} />
           )}
         </mesh>
       </group>
@@ -348,7 +350,7 @@ export default function StandeeScene() {
     () => [gridCenterX, 0, gridCenterZ],
     [gridCenterX, gridCenterZ],
   );
-  const gridY = maps.length > 0 ? maps.length * 0.001 + 0.005 : 0.005;
+  const gridY = maps.length > 0 ? 0.03 + maps.length * 0.002 : 0.005;
   const selectedToken = tokens.find((token) => token.id === selectedId);
   const chipLabel = source === "owlbear"
     ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
@@ -366,7 +368,7 @@ export default function StandeeScene() {
             <meshStandardMaterial color="#cfc3a6" roughness={1} />
           </mesh>
         ) : (
-          maps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={0.002 + idx * 0.001} />)
+          maps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={0.02 + idx * 0.002} />)
         )}
         <Grid
           args={[grid.size, grid.size]}
