@@ -35,8 +35,11 @@ export async function loadDebugData(): Promise<DebugData> {
       if (Array.isArray(pts)) d.points = pts.length;
       const doors = i.metadata?.["rodeo.owlbear.dynamic-fog/doors"];
       if (doors !== undefined && doorsShown < 3) {
-        d.doorsMetadata = JSON.stringify(doors, null, 2);
-        doorsShown++;
+        const serializedDoors = JSON.stringify(doors, null, 2);
+        if (serializedDoors !== undefined) {
+          d.doorsMetadata = serializedDoors;
+          doorsShown++;
+        }
       }
       relevant.push(d);
     }
