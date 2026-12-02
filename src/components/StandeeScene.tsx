@@ -16,8 +16,8 @@ import {
   type GridInfo,
   type MapFloor,
   type Token,
-  type WallSegment,
 } from "@/lib/scene-data";
+import type { WallSegment } from "@/lib/wall-geometry";
 
 const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
