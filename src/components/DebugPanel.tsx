@@ -19,7 +19,7 @@ export default function DebugPanel() {
 
   const copy = async () => {
     if (!data?.available) return;
-    const summary = { role: data.role, grid: { dpi: data.dpi, scale: data.scale, type: data.gridType }, totalItems: data.total, groups: data.groups, tokens: data.tokens, items: data.relevant.slice(0, 50) };
+    const summary = { role: data.role, grid: { dpi: data.dpi, scale: data.scale, type: data.gridType }, totalItems: data.total, walls: { items: data.wallItems, segments: data.wallSegments }, groups: data.groups, tokens: data.tokens, items: data.relevant.slice(0, 50) };
     try { await navigator.clipboard.writeText(JSON.stringify(summary, null, 2)); setCopied("Copied"); }
     catch { setCopied("Copy failed"); }
     setTimeout(() => setCopied(""), 2000);
@@ -55,6 +55,8 @@ export default function DebugPanel() {
             <dt className="text-muted-foreground">Grid scale</dt><dd>{data.scale}</dd>
             <dt className="text-muted-foreground">Grid type</dt><dd>{data.gridType}</dd>
             <dt className="text-muted-foreground">Scene items</dt><dd>{data.total}</dd>
+            <dt className="text-muted-foreground">Fog PATH items</dt><dd>{data.wallItems}</dd>
+            <dt className="text-muted-foreground">Wall segments</dt><dd>{data.wallSegments}</dd>
           </dl>
           <h2 className="mb-2 font-semibold">Items by type and layer</h2>
           <table className="mb-6 w-full text-left">
@@ -76,6 +78,12 @@ export default function DebugPanel() {
                   <div>id: {i.id}</div>
                   <div>type: {i.type} · layer: {i.layer} · zIndex: {i.zIndex}{i.points !== undefined && ` · points: ${i.points}`}</div>
                   <div>metadata: {i.metadataKeys.length ? i.metadataKeys.join(", ") : "—"}</div>
+                  {i.doorsMetadata !== undefined && (
+                    <div className="mt-1">
+                      <div className="text-muted-foreground">rodeo.owlbear.dynamic-fog/doors</div>
+                      <pre className="select-text whitespace-pre-wrap break-all">{i.doorsMetadata}</pre>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
