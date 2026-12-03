@@ -212,7 +212,10 @@ describe("scene-data", () => {
     expect(scene.maps).toEqual([
       {
         id: "map-1",
+        name: "Dungeon",
         url: "https://example.com/map.webp",
+        imageWidth: 1000,
+        imageHeight: 800,
         x: 2,
         z: 4,
         width: 10,
@@ -224,6 +227,18 @@ describe("scene-data", () => {
         rotationDeg: 90,
       },
     ]);
+  });
+
+  it("includes MAP IMAGE items even if image.url is empty", () => {
+    const mapWithoutUrl = makeImageItem({
+      id: "map-empty",
+      layer: "MAP",
+      name: "Unloaded Map",
+      image: { width: 0, height: 0, mime: "", url: "" },
+    });
+    const scene = buildSceneFromItems([mapWithoutUrl], 150);
+    expect(scene.maps).toHaveLength(1);
+    expect(scene.maps[0]).toMatchObject({ id: "map-empty", name: "Unloaded Map", url: "" });
   });
 
   it("waits for OBR.scene.isReady() and updates live on OBR.scene.items.onChange", async () => {

@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Grid, OrbitControls, Text, Line } from "@react-three/drei";
 import * as THREE from "three";
-import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
+import { Button } from "@/components/ui/button";
 import TokenPanel from "@/components/TokenPanel";
 import { removeMapDiagnostic, setMapDiagnostic } from "@/components/map-diagnostics";
 import {
@@ -16,8 +17,10 @@ import {
   type GridInfo,
   type MapFloor,
   type Token,
+  type WallSegment,
 } from "@/lib/scene-data";
-import type { WallSegment } from "@/lib/wall-geometry";
+import { loadSceneTexture } from "@/lib/texture-loader";
+import { cutawayBlend, smoothCutaway, WALL_CUTAWAY } from "@/lib/wall-cutaway";
 
 const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
@@ -67,23 +70,21 @@ function useCardTexture(token: Token) {
     };
 
     if (textureKind === "image") {
-      const loader = new THREE.TextureLoader();
-      loader.setCrossOrigin("anonymous");
-      loader.load(url, (texture) => {
+      const cancel = loadSceneTexture(url, (result) => {
         if (cancelled) {
-          texture.dispose();
+          result.texture.dispose();
           return;
         }
-        texture.colorSpace = THREE.SRGBColorSpace;
-        const img = texture.image as { width?: number; height?: number } | undefined;
-        const aspect = img?.width && img?.height
-          ? Math.min(1.6, Math.max(0.5, img.width / img.height))
-          : CARD_ASPECT;
-        ownedTexture = texture;
-        setLoaded({ url, texture, aspect });
+        ownedTexture = result.texture;
+        setLoaded({
+          url,
+          texture: result.texture,
+          aspect: Math.min(1.6, Math.max(0.5, result.width / result.height)),
+        });
       });
       return () => {
         cancelled = true;
+        cancel();
         disposeLoaded();
       };
     }
@@ -134,7 +135,7 @@ function useCardTexture(token: Token) {
   return { texture: active?.texture ?? placeholder, aspect: active?.aspect ?? CARD_ASPECT };
 }
 
-function Standee({ token, onSelect }: { token: Token; onSelect: (id: string) => void }) {
+function Standee({ token, shadowY, onSelect }: { token: Token; shadowY: number; onSelect: (id: string) => void }) {
   const { texture, aspect } = useCardTexture(token);
   const w = STANDEE_H * aspect;
   const elevation = token.height / FEET_PER_CELL;
@@ -154,15 +155,15 @@ function Standee({ token, onSelect }: { token: Token; onSelect: (id: string) => 
         onSelect(token.id);
       }}
     >
-      <mesh rotation-x={-Math.PI / 2} position-y={0.01}>
+      <mesh rotation-x={-Math.PI / 2} position-y={shadowY}>
         <circleGeometry args={[0.35, 24]} />
         <meshBasicMaterial color="#000" transparent opacity={0.35} />
       </mesh>
-      {token.height > 0 && <Line points={[[0, 0.01, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
+      {token.height > 0 && <Line points={[[0, shadowY, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
       <group ref={card} position-y={elevation + STANDEE_H / 2}>
         <mesh>
           <planeGeometry args={[w, STANDEE_H]} />
-          <meshStandardMaterial map={texture} transparent alphaTest={0.1} side={THREE.DoubleSide} roughness={0.9} />
+          <meshStandardMaterial key={texture.uuid} map={texture} transparent alphaTest={0.1} side={THREE.DoubleSide} roughness={0.9} />
         </mesh>
         {token.height > 0 && (
           <Text position={[0, STANDEE_H / 2 + 0.2, 0]} fontSize={0.22} color="#2b2118" outlineWidth={0.02} outlineColor="#f4ead5">
@@ -174,137 +175,104 @@ function Standee({ token, onSelect }: { token: Token; onSelect: (id: string) => 
   );
 }
 
-const MAX_MAP_TEXTURE = 2048;
 const MAP_MATERIAL = "MeshBasicMaterial";
 
-/** Draw the image through a canvas so its longest side is at most `limit` px, then build the texture. */
-function textureFromImage(img: HTMLImageElement, limit: number): THREE.Texture {
-  const w = img.naturalWidth || img.width;
-  const h = img.naturalHeight || img.height;
-  const ratio = Math.min(1, limit / Math.max(w, h, 1));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(w * ratio));
-  canvas.height = Math.max(1, Math.round(h * ratio));
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas 2D context unavailable");
-  context.drawImage(img, 0, 0, canvas.width, canvas.height);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-function MapFloorPlane({ map, y }: { map: MapFloor; y: number }) {
+function MapFloorPlane({ map, y, order }: { map: MapFloor; y: number; order: number }) {
   const [texture, setTexture] = useState<THREE.Texture | null>(null);
   const gl = useThree((s) => s.gl);
 
   useEffect(() => {
     const maxTex = gl.capabilities.maxTextureSize;
-    const limit = Math.min(MAX_MAP_TEXTURE, maxTex);
-    setMapDiagnostic(map.id, { url: map.url, maxTextureSize: maxTex, loaded: false, material: MAP_MATERIAL, error: "", naturalSize: "—", textureSize: "—" });
-    let cancelled = false;
-    const loader = new THREE.ImageLoader();
-    loader.setCrossOrigin("anonymous");
-    loader.load(
+    setMapDiagnostic(map.id, {
+      url: map.url,
+      maxTextureSize: maxTex,
+      loaded: false,
+      material: MAP_MATERIAL,
+      error: "",
+      naturalSize: map.imageWidth && map.imageHeight ? `${map.imageWidth} x ${map.imageHeight}` : "—",
+      textureSize: "—",
+    });
+    setTexture((prev) => {
+      prev?.dispose();
+      return null;
+    });
+    if (!map.url) {
+      setMapDiagnostic(map.id, { error: "Missing image URL" });
+      return () => {
+        removeMapDiagnostic(map.id);
+      };
+    }
+
+    let active = true;
+    const cancel = loadSceneTexture(
       map.url,
-      (img) => {
-        if (cancelled) return;
-        setMapDiagnostic(map.id, { naturalSize: `${img.naturalWidth} x ${img.naturalHeight}` });
-        try {
-          const finalTexture = textureFromImage(img, limit);
-          const c = finalTexture.image as HTMLCanvasElement;
-          setMapDiagnostic(map.id, { loaded: true, textureSize: `${c.width} x ${c.height}` });
-          setTexture((prev) => { prev?.dispose(); return finalTexture; });
-        } catch (error) {
-          setMapDiagnostic(map.id, { error: `Canvas/texture error: ${error instanceof Error ? error.message : String(error)}` });
+      (result) => {
+        if (!active) {
+          result.texture.dispose();
+          return;
         }
+        setMapDiagnostic(map.id, {
+          loaded: true,
+          textureSize: `${result.width} x ${result.height}`,
+          error: "",
+        });
+        setTexture((prev) => {
+          prev?.dispose();
+          return result.texture;
+        });
       },
-      undefined,
-      (error) => {
-        const msg = error instanceof Event ? `Image load failed (${error.type}); possibly CORS or network` : String(error);
-        setMapDiagnostic(map.id, { error: msg });
-        console.warn("Map image failed to load", map.url, error);
+      (reason) => {
+        if (!active) return;
+        setMapDiagnostic(map.id, { loaded: false, error: reason });
+        setTexture((prev) => {
+          prev?.dispose();
+          return null;
+        });
       },
     );
     const onLost = () => setMapDiagnostic(map.id, { error: "WebGL context lost" });
     gl.domElement.addEventListener("webglcontextlost", onLost);
     return () => {
-      cancelled = true;
+      active = false;
+      cancel();
       gl.domElement.removeEventListener("webglcontextlost", onLost);
       removeMapDiagnostic(map.id);
-      setTexture((prev) => { prev?.dispose(); return null; });
+      setTexture((prev) => {
+        prev?.dispose();
+        return null;
+      });
     };
   }, [map.url, map.id, gl]);
 
+  const width = Math.max(0.01, map.width * Math.abs(map.scaleX));
+  const height = Math.max(0.01, map.height * Math.abs(map.scaleY));
+  const posX = map.offsetX * map.scaleX;
+  const posZ = map.offsetZ * map.scaleY;
+
   return (
     <group position={[map.x, y, map.z]} rotation-y={-THREE.MathUtils.degToRad(map.rotationDeg)}>
-      <group scale={[map.scaleX, 1, map.scaleY]}>
-        <mesh position={[map.offsetX, 0, map.offsetZ]} rotation-x={-Math.PI / 2} renderOrder={10}>
-          <planeGeometry args={[map.width, map.height]} />
-          {texture ? (
-            <meshBasicMaterial key="tex" map={texture} toneMapped={false} transparent side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} />
-          ) : (
-            <meshBasicMaterial key="plain" color="#cfc3a6" toneMapped={false} side={THREE.DoubleSide} />
-          )}
-        </mesh>
-      </group>
+      <mesh
+        position={[posX, 0, posZ]}
+        rotation-x={-Math.PI / 2}
+        scale={[map.scaleX < 0 ? -1 : 1, map.scaleY < 0 ? -1 : 1, 1]}
+        renderOrder={order}
+      >
+        <planeGeometry args={[width, height]} />
+        {texture ? (
+          <meshBasicMaterial
+            key={texture.uuid}
+            map={texture}
+            toneMapped={false}
+            transparent
+            side={THREE.DoubleSide}
+            polygonOffset
+            polygonOffsetFactor={-1}
+          />
+        ) : (
+          <meshBasicMaterial key="plain" color="#cfc3a6" toneMapped={false} side={THREE.DoubleSide} />
+        )}
+      </mesh>
     </group>
-  );
-}
-
-
-function WallMeshes({
-  segments,
-  heightFeet,
-  showWalls,
-  showOutline,
-  outlineY,
-}: {
-  segments: WallSegment[];
-  heightFeet: number;
-  showWalls: boolean;
-  showOutline: boolean;
-  outlineY: number;
-}) {
-  const geometry = useMemo(() => {
-    if (!showWalls || heightFeet <= 0 || segments.length === 0) return null;
-    const height = heightFeet / FEET_PER_CELL;
-    const pieces = segments.map((segment) => {
-      const dx = segment.end[0] - segment.start[0];
-      const dz = segment.end[1] - segment.start[1];
-      const length = Math.hypot(dx, dz);
-      const piece = new THREE.BoxGeometry(length, height, 0.1);
-      piece.rotateY(-Math.atan2(dz, dx));
-      piece.translate(
-        (segment.start[0] + segment.end[0]) / 2,
-        0.025 + height / 2,
-        (segment.start[1] + segment.end[1]) / 2,
-      );
-      return piece;
-    });
-    const merged = BufferGeometryUtils.mergeGeometries(pieces, false);
-    pieces.forEach((piece) => piece.dispose());
-    return merged;
-  }, [segments, heightFeet, showWalls]);
-
-  useEffect(() => () => geometry?.dispose(), [geometry]);
-
-  return (
-    <>
-      {geometry && (
-        <mesh geometry={geometry} frustumCulled>
-          <meshBasicMaterial color="#77716a" toneMapped={false} />
-        </mesh>
-      )}
-      {showOutline && segments.map((segment, index) => (
-        <Line
-          key={`${segment.id}-outline-${index}`}
-          points={[[segment.start[0], outlineY, segment.start[1]], [segment.end[0], outlineY, segment.end[1]]]}
-          color="#e53935"
-          lineWidth={1.5}
-        />
-      ))}
-    </>
   );
 }
 
@@ -365,18 +333,142 @@ function CameraRig({
   return null;
 }
 
+const WALL_THICKNESS = 0.1;
+
+function WallsMesh({ walls, heightFt, cutaway, controls }: {
+  walls: WallSegment[];
+  heightFt: number;
+  cutaway: boolean;
+  controls: React.RefObject<OrbitImpl | null>;
+}) {
+  const uniforms = useMemo(() => ({
+    cutawayTarget: { value: new THREE.Vector2() },
+    cutawayDirection: { value: new THREE.Vector2() },
+    cutawayAmount: { value: 0 },
+    cutawayHeightRatio: { value: 1 },
+  }), []);
+  const material = useMemo(() => {
+    const mat = new THREE.MeshStandardMaterial({ color: "#8f7e6a", roughness: 0.85 });
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", `
+        #include <common>
+        attribute vec2 segmentMidpoint;
+        uniform vec2 cutawayTarget;
+        uniform vec2 cutawayDirection;
+        uniform float cutawayAmount;
+        uniform float cutawayHeightRatio;
+      `).replace("#include <begin_vertex>", `
+        #include <begin_vertex>
+        vec2 fromTarget = segmentMidpoint - cutawayTarget;
+        float distanceToTarget = length(fromTarget);
+        float facing = dot(fromTarget / max(distanceToTarget, 0.0001), cutawayDirection);
+        float nearSide = smoothstep(${WALL_CUTAWAY.dotStart}, ${WALL_CUTAWAY.dotFull}, facing)
+          * (1.0 - smoothstep(${WALL_CUTAWAY.distanceFull}.0, ${WALL_CUTAWAY.distanceEnd}.0, distanceToTarget));
+        transformed.y *= mix(1.0, cutawayHeightRatio, nearSide * cutawayAmount);
+      `);
+    };
+    mat.customProgramCacheKey = () => "wall-cutaway-v1";
+    return mat;
+  }, [uniforms]);
+  useEffect(() => () => material.dispose(), [material]);
+
+  useFrame(({ camera }, delta) => {
+    const target = controls.current?.target;
+    if (!target) return;
+    const dx = camera.position.x - target.x;
+    const dz = camera.position.z - target.z;
+    const horizontal = Math.hypot(dx, dz);
+    const distance = Math.hypot(horizontal, camera.position.y - target.y);
+    const blend = cutawayBlend(delta);
+    uniforms.cutawayTarget.value.set(target.x, target.z);
+    if (horizontal > 0.0001) {
+      uniforms.cutawayDirection.value.x += (dx / horizontal - uniforms.cutawayDirection.value.x) * blend;
+      uniforms.cutawayDirection.value.y += (dz / horizontal - uniforms.cutawayDirection.value.y) * blend;
+    }
+    const amount = cutaway ? smoothCutaway(
+      WALL_CUTAWAY.horizontalStart, WALL_CUTAWAY.horizontalFull, horizontal / Math.max(distance, 0.0001),
+    ) : 0;
+    uniforms.cutawayAmount.value += (amount - uniforms.cutawayAmount.value) * blend;
+    uniforms.cutawayHeightRatio.value = heightFt > 0 ? Math.min(heightFt, WALL_CUTAWAY.heightFt) / heightFt : 1;
+  });
+
+  const geometry = useMemo(() => {
+    const boxes: THREE.BufferGeometry[] = [];
+    for (const seg of walls) {
+      const dx = seg.x2 - seg.x1;
+      const dz = seg.z2 - seg.z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-4) continue;
+      const box = new THREE.BoxGeometry(len, 1, WALL_THICKNESS);
+      box.translate(0, 0.5, 0);
+      box.rotateY(-Math.atan2(dz, dx));
+      box.translate((seg.x1 + seg.x2) / 2, 0, (seg.z1 + seg.z2) / 2);
+      const midpoints = new Float32Array(box.getAttribute("position").count * 2);
+      for (let i = 0; i < midpoints.length; i += 2) {
+        midpoints[i] = (seg.x1 + seg.x2) / 2;
+        midpoints[i + 1] = (seg.z1 + seg.z2) / 2;
+      }
+      box.setAttribute("segmentMidpoint", new THREE.BufferAttribute(midpoints, 2));
+      boxes.push(box);
+    }
+    if (boxes.length === 0) return null;
+    const merged = mergeGeometries(boxes, false);
+    for (const b of boxes) b.dispose();
+    return merged;
+  }, [walls]);
+
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+
+  const heightCells = heightFt / FEET_PER_CELL;
+  if (!geometry || heightCells <= 0) return null;
+
+  return (
+    <mesh geometry={geometry} material={material} scale={[1, heightCells, 1]} renderOrder={5} />
+  );
+}
+
+function WallOutline({ walls, y }: { walls: WallSegment[]; y: number }) {
+  const geometry = useMemo(() => {
+    if (walls.length === 0) return null;
+    const positions = new Float32Array(walls.length * 6);
+    for (let i = 0; i < walls.length; i++) {
+      const w = walls[i]!;
+      const base = i * 6;
+      positions[base] = w.x1;
+      positions[base + 1] = y;
+      positions[base + 2] = w.z1;
+      positions[base + 3] = w.x2;
+      positions[base + 4] = y;
+      positions[base + 5] = w.z2;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    return geo;
+  }, [walls, y]);
+
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+
+  if (!geometry) return null;
+  return (
+    <lineSegments geometry={geometry} renderOrder={20}>
+      <lineBasicMaterial color="#ef4444" />
+    </lineSegments>
+  );
+}
+
 export default function StandeeScene() {
   const [tokens, setTokens] = useState<Token[]>(MOCK_TOKENS);
   const [maps, setMaps] = useState<MapFloor[]>([]);
   const [walls, setWalls] = useState<WallSegment[]>([]);
-  const [wallItemCount, setWallItemCount] = useState(0);
-  const [wallsEnabled, setWallsEnabled] = useState(true);
-  const [wallHeightFeet, setWallHeightFeet] = useState(10);
-  const [wallOutline, setWallOutline] = useState(false);
   const [grid, setGrid] = useState<GridInfo>(MOCK_GRID);
   const [source, setSource] = useState<"owlbear" | "mock">("mock");
   const [role, setRole] = useState<"GM" | "PLAYER">();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showWalls, setShowWalls] = useState(true);
+  const [cutaway, setCutaway] = useState<boolean>(WALL_CUTAWAY.defaultEnabled);
+  const [wallHeightFt, setWallHeightFt] = useState(10);
+  const [showWallOutline, setShowWallOutline] = useState(false);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
@@ -389,7 +481,6 @@ export default function StandeeScene() {
         setTokens(d.tokens);
         setMaps(d.maps);
         setWalls(d.walls);
-        setWallItemCount(d.wallItemCount);
         setGrid(d.grid);
         setSource(d.source);
         if (d.reason) setDemoReason(d.reason);
@@ -415,7 +506,9 @@ export default function StandeeScene() {
     () => [gridCenterX, 0, gridCenterZ],
     [gridCenterX, gridCenterZ],
   );
-  const gridY = maps.length > 0 ? 0.03 + maps.length * 0.002 : 0.005;
+  const gridY = 0.005 + maps.length * 0.001;
+  const shadowY = 0.008 + maps.length * 0.001;
+  const isGm = role === "GM";
   const selectedToken = tokens.find((token) => token.id === selectedId);
   const chipLabel = source === "owlbear"
     ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
@@ -427,14 +520,11 @@ export default function StandeeScene() {
         <color attach="background" args={["#e9e1cf"]} />
         <hemisphereLight args={["#fff8e7", "#8a7a5c", 1.2]} />
         <directionalLight position={[5, 10, 4]} intensity={1.4} />
-        {maps.length === 0 ? (
-          <mesh rotation-x={-Math.PI / 2} position={[gridCenterX, 0, gridCenterZ]}>
-            <planeGeometry args={[grid.size, grid.size]} />
-            <meshStandardMaterial color="#cfc3a6" roughness={1} />
-          </mesh>
-        ) : (
-          maps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={0.02 + idx * 0.002} />)
-        )}
+        <mesh rotation-x={-Math.PI / 2} position={[gridCenterX, 0, gridCenterZ]}>
+          <planeGeometry args={[grid.size, grid.size]} />
+          <meshStandardMaterial color="#cfc3a6" roughness={1} />
+        </mesh>
+        {maps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={0.002 + idx * 0.001} order={idx + 1} />)}
         <Grid
           args={[grid.size, grid.size]}
           cellSize={grid.size / grid.divisions}
@@ -444,16 +534,9 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
-        {tokens.map((t) => <Standee key={t.id} token={t} onSelect={setSelectedId} />)}
-        {role === "GM" && (
-          <WallMeshes
-            segments={walls}
-            heightFeet={wallHeightFeet}
-            showWalls={wallsEnabled}
-            showOutline={wallOutline}
-            outlineY={gridY + 0.015}
-          />
-        )}
+        {isGm && showWalls && <WallsMesh walls={walls} heightFt={wallHeightFt} cutaway={cutaway} controls={controls} />}
+        {isGm && showWallOutline && <WallOutline walls={walls} y={gridY + 0.002} />}
+        {tokens.map((t) => <Standee key={t.id} token={t} shadowY={shadowY} onSelect={setSelectedId} />)}
         <OrbitControls
           ref={controls}
           makeDefault
@@ -474,6 +557,50 @@ export default function StandeeScene() {
       <span className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-card/80 px-2 py-1 text-xs text-muted-foreground">
         {chipLabel}
       </span>
+      {isGm && (
+        <div className="absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(3rem,calc(env(safe-area-inset-top)+2.25rem))] flex flex-wrap items-center gap-2 rounded-lg bg-card/90 px-2.5 py-1.5 text-xs shadow-md backdrop-blur">
+          <button
+            type="button"
+            aria-pressed={showWalls}
+            onClick={() => setShowWalls((v) => !v)}
+            className={`rounded px-2 py-1 font-medium ${showWalls ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
+          >
+            Walls
+          </button>
+          <Button
+            type="button"
+            size="sm"
+            variant={cutaway ? "default" : "secondary"}
+            aria-pressed={cutaway}
+            onClick={() => setCutaway((v) => !v)}
+            className="h-auto rounded px-2 py-1"
+          >
+            Cutaway
+          </Button>
+          <label className="flex items-center gap-1.5 text-foreground">
+            <span>Height</span>
+            <input
+              type="range"
+              aria-label="Wall height"
+              min={0}
+              max={10}
+              step={0.5}
+              value={wallHeightFt}
+              onChange={(e) => setWallHeightFt(Number(e.target.value))}
+              className="w-20 accent-primary"
+            />
+            <span className="w-9 text-right tabular-nums text-muted-foreground">{wallHeightFt} ft</span>
+          </label>
+          <button
+            type="button"
+            aria-pressed={showWallOutline}
+            onClick={() => setShowWallOutline((v) => !v)}
+            className={`rounded px-2 py-1 font-medium ${showWallOutline ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground"}`}
+          >
+            Wall outline
+          </button>
+        </div>
+      )}
       <button
         type="button"
         onClick={() => setTopDown((v) => !v)}
@@ -486,36 +613,6 @@ export default function StandeeScene() {
         </svg>
         <span className="hidden sm:inline">{topDown ? "Tilt" : "Top-down"}</span>
       </button>
-      {role === "GM" && (
-        <section className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-10 w-56 rounded-lg border border-border bg-card/95 p-3 text-xs text-card-foreground shadow-lg backdrop-blur">
-          <div className="mb-2 flex items-center justify-between font-semibold">
-            <span>Fog walls</span>
-            <span className="text-muted-foreground">{wallItemCount} paths · {walls.length} segments</span>
-          </div>
-          <label className="mb-2 flex items-center justify-between gap-2">
-            <span>Walls on/off</span>
-            <input type="checkbox" checked={wallsEnabled} onChange={(event) => setWallsEnabled(event.target.checked)} className="h-4 w-4 accent-primary" />
-          </label>
-          <label className="mb-2 flex items-center justify-between gap-2">
-            <span>Wall height</span>
-            <span className="font-mono tabular-nums">{wallHeightFeet} ft</span>
-          </label>
-          <input
-            aria-label="Wall height in feet"
-            type="range"
-            min="0"
-            max="10"
-            step="0.5"
-            value={wallHeightFeet}
-            onChange={(event) => setWallHeightFeet(Number(event.target.value))}
-            className="mb-2 w-full accent-primary"
-          />
-          <label className="flex items-center justify-between gap-2">
-            <span>Wall outline</span>
-            <input type="checkbox" checked={wallOutline} onChange={(event) => setWallOutline(event.target.checked)} className="h-4 w-4 accent-primary" />
-          </label>
-        </section>
-      )}
       {selectedToken && <TokenPanel token={selectedToken} role={role} onClose={() => setSelectedId(null)} />}
       {!selectedToken && <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
         Drag to orbit · Pinch to zoom · Two fingers to pan

@@ -1,5 +1,5 @@
-import type { Image, Item } from "@owlbear-rodeo/sdk";
-import { buildFogPathSegments, type WallSegment } from "./wall-geometry";
+import type { Image, Item, Path, PathCommand } from "@owlbear-rodeo/sdk";
+import { buildFogPathSegments } from "./wall-geometry";
 import OBR, { obrReady } from "./obr-sdk";
 
 export type PortraitStatus = "portrait" | "image" | "video" | "placeholder";
@@ -16,7 +16,10 @@ export type Token = {
 };
 export type MapFloor = {
   id: string;
+  name: string;
   url: string;
+  imageWidth: number;
+  imageHeight: number;
   x: number;
   z: number;
   width: number;
@@ -27,8 +30,17 @@ export type MapFloor = {
   scaleY: number;
   rotationDeg: number;
 };
+export type WallSegment = { x1: number; z1: number; x2: number; z2: number };
 export type GridInfo = { size: number; divisions: number; centerX?: number; centerZ?: number };
-export type SceneData = { tokens: Token[]; maps: MapFloor[]; walls: WallSegment[]; wallItemCount: number; grid: GridInfo; source: "owlbear" | "mock"; reason?: string };
+export type SceneData = {
+  tokens: Token[];
+  maps: MapFloor[];
+  walls: WallSegment[];
+  wallItemCount: number;
+  grid: GridInfo;
+  source: "owlbear" | "mock";
+  reason?: string;
+};
 
 export const MOCK_GRID: GridInfo = { size: 20, divisions: 20 };
 export const MOCK_TOKENS: Token[] = [
@@ -45,7 +57,154 @@ export const HEIGHT_KEY = "standee/height";
 export const PORTRAIT_KEY = "standee/portrait";
 const LEGACY_HEIGHT_KEY = "standee3d/height";
 export const FEET_PER_CELL = 5;
+export const DOORS_METADATA_KEY = "rodeo.owlbear.dynamic-fog/doors";
 const DEFAULT_DPI = 150;
+
+const CMD_MOVE = 0;
+const CMD_LINE = 1;
+const CMD_QUAD = 2;
+const CMD_CONIC = 3;
+const CMD_CUBIC = 4;
+const CMD_CLOSE = 5;
+const CURVE_STEPS = 6;
+
+function transformPixelPoint(
+  lx: number,
+  ly: number,
+  posX: number,
+  posY: number,
+  scaleX: number,
+  scaleY: number,
+  cosR: number,
+  sinR: number,
+  dpi: number,
+): { x: number; z: number } {
+  const sx = lx * scaleX;
+  const sy = ly * scaleY;
+  const px = posX + sx * cosR - sy * sinR;
+  const py = posY + sx * sinR + sy * cosR;
+  return { x: px / dpi, z: py / dpi };
+}
+
+/** Extracts world-space wall segments from a FOG PATH item using the same pixel-to-cell transform. */
+export function extractWallSegments(item: Path, rawDpi: number): WallSegment[] {
+  const dpi = normalizeDpi(rawDpi);
+  const commands: PathCommand[] = Array.isArray(item.commands) ? item.commands : [];
+  if (commands.length === 0) return [];
+
+  const posX = item.position?.x ?? 0;
+  const posY = item.position?.y ?? 0;
+  const scaleX = item.scale?.x ?? 1;
+  const scaleY = item.scale?.y ?? 1;
+  const rad = ((item.rotation ?? 0) * Math.PI) / 180;
+  const cosR = Math.cos(rad);
+  const sinR = Math.sin(rad);
+
+  const toWorld = (lx: number, ly: number) =>
+    transformPixelPoint(lx, ly, posX, posY, scaleX, scaleY, cosR, sinR, dpi);
+
+  const segments: WallSegment[] = [];
+  let cur: { x: number; y: number } | null = null;
+  let start: { x: number; y: number } | null = null;
+
+  const pushSegment = (ax: number, ay: number, bx: number, by: number) => {
+    const p1 = toWorld(ax, ay);
+    const p2 = toWorld(bx, by);
+    const dx = p2.x - p1.x;
+    const dz = p2.z - p1.z;
+    if (dx * dx + dz * dz >= 1e-8) {
+      segments.push({ x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z });
+    }
+  };
+
+  for (const cmd of commands) {
+    if (!Array.isArray(cmd)) continue;
+    const type = cmd[0];
+    if (type === CMD_MOVE) {
+      const x = Number(cmd[1] ?? 0);
+      const y = Number(cmd[2] ?? 0);
+      cur = { x, y };
+      start = { x, y };
+    } else if (type === CMD_LINE) {
+      const x = Number(cmd[1] ?? 0);
+      const y = Number(cmd[2] ?? 0);
+      if (cur) pushSegment(cur.x, cur.y, x, y);
+      cur = { x, y };
+      if (!start) start = { x, y };
+    } else if (type === CMD_QUAD) {
+      const cx = Number(cmd[1] ?? 0);
+      const cy = Number(cmd[2] ?? 0);
+      const x = Number(cmd[3] ?? 0);
+      const y = Number(cmd[4] ?? 0);
+      if (cur) {
+        let px = cur.x;
+        let py = cur.y;
+        for (let i = 1; i <= CURVE_STEPS; i++) {
+          const t = i / CURVE_STEPS;
+          const u = 1 - t;
+          const nx = u * u * cur.x + 2 * u * t * cx + t * t * x;
+          const ny = u * u * cur.y + 2 * u * t * cy + t * t * y;
+          pushSegment(px, py, nx, ny);
+          px = nx;
+          py = ny;
+        }
+      }
+      cur = { x, y };
+    } else if (type === CMD_CONIC) {
+      const cx = Number(cmd[1] ?? 0);
+      const cy = Number(cmd[2] ?? 0);
+      const x = Number(cmd[3] ?? 0);
+      const y = Number(cmd[4] ?? 0);
+      const w = Number(cmd[5] ?? 1);
+      if (cur) {
+        let px = cur.x;
+        let py = cur.y;
+        for (let i = 1; i <= CURVE_STEPS; i++) {
+          const t = i / CURVE_STEPS;
+          const u = 1 - t;
+          const w0 = u * u;
+          const w1 = 2 * u * t * w;
+          const w2 = t * t;
+          const den = w0 + w1 + w2 || 1;
+          const nx = (w0 * cur.x + w1 * cx + w2 * x) / den;
+          const ny = (w0 * cur.y + w1 * cy + w2 * y) / den;
+          pushSegment(px, py, nx, ny);
+          px = nx;
+          py = ny;
+        }
+      }
+      cur = { x, y };
+    } else if (type === CMD_CUBIC) {
+      const cx1 = Number(cmd[1] ?? 0);
+      const cy1 = Number(cmd[2] ?? 0);
+      const cx2 = Number(cmd[3] ?? 0);
+      const cy2 = Number(cmd[4] ?? 0);
+      const x = Number(cmd[5] ?? 0);
+      const y = Number(cmd[6] ?? 0);
+      if (cur) {
+        let px = cur.x;
+        let py = cur.y;
+        for (let i = 1; i <= CURVE_STEPS; i++) {
+          const t = i / CURVE_STEPS;
+          const u = 1 - t;
+          const nx = u * u * u * cur.x + 3 * u * u * t * cx1 + 3 * u * t * t * cx2 + t * t * t * x;
+          const ny = u * u * u * cur.y + 3 * u * u * t * cy1 + 3 * u * t * t * cy2 + t * t * t * y;
+          pushSegment(px, py, nx, ny);
+          px = nx;
+          py = ny;
+        }
+      }
+      cur = { x, y };
+    } else if (type === CMD_CLOSE) {
+      if (cur && start) {
+        pushSegment(cur.x, cur.y, start.x, start.y);
+        cur = { ...start };
+      }
+    }
+  }
+
+  return segments;
+}
 
 function extractRichText(nodes: unknown): string {
   if (!Array.isArray(nodes)) return "";
@@ -173,17 +332,22 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
     });
 
   const maps: MapFloor[] = imageItems
-    .filter((i) => i.layer === "MAP" && Boolean(i.image?.url))
+    .filter((i) => i.layer === "MAP")
     .sort((a, b) => a.zIndex - b.zIndex)
     .map((i) => {
       const itemDpi = normalizeDpi(i.grid?.dpi);
-      const imgW = i.image.width > 0 ? i.image.width : itemDpi;
-      const imgH = i.image.height > 0 ? i.image.height : itemDpi;
+      const rawW = i.image?.width ?? 0;
+      const rawH = i.image?.height ?? 0;
+      const imgW = rawW > 0 ? rawW : itemDpi;
+      const imgH = rawH > 0 ? rawH : itemDpi;
       const offX = i.grid?.offset?.x ?? 0;
       const offY = i.grid?.offset?.y ?? 0;
       return {
         id: i.id,
-        url: i.image.url,
+        name: getTokenLabel(i),
+        url: i.image?.url ?? "",
+        imageWidth: rawW,
+        imageHeight: rawH,
         x: i.position.x / dpi,
         z: i.position.y / dpi,
         width: imgW / itemDpi,
@@ -196,8 +360,16 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
       };
     });
 
-  const wallItems = items.filter((item) => item.type === "PATH" && item.layer === "FOG");
-  const walls = buildFogPathSegments(wallItems, dpi);
+  const wallItems = items.filter((i): i is Path => i.type === "PATH" && i.layer === "FOG");
+  const walls: WallSegment[] = wallItems.flatMap((item) =>
+    buildFogPathSegments([item], dpi).map((segment) => ({
+      x1: segment.start[0],
+      z1: segment.start[1],
+      x2: segment.end[0],
+      z2: segment.end[1],
+    })),
+  );
+
   return { tokens, maps, walls, wallItemCount: wallItems.length, grid: computeSceneGrid(tokens, maps), source: "owlbear" };
 }
 
@@ -215,7 +387,7 @@ export async function loadPlayerRole(): Promise<"GM" | "PLAYER" | undefined> {
   }
 }
 
-async function waitForSceneReady(isCancelled?: () => boolean): Promise<boolean> {
+export async function waitForSceneReady(isCancelled?: () => boolean): Promise<boolean> {
   if (typeof OBR.scene.isReady !== "function") return true;
   if (await OBR.scene.isReady()) return true;
   if (typeof OBR.scene.onReadyChange !== "function") return false;
@@ -259,7 +431,7 @@ export function subscribeSceneData(
   onError: (error: unknown) => void,
 ): () => void {
   if (!OBR.isAvailable) {
-    onData({ tokens: MOCK_TOKENS, maps: [], grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" });
+    onData({ tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" });
     return () => {};
   }
 
@@ -306,7 +478,7 @@ export function subscribeSceneData(
 
   const start = async () => {
     try {
-      onData({ tokens: MOCK_TOKENS, maps: [], grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear Rodeo" });
+      onData({ tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear Rodeo" });
       await obrReady();
       if (!active) return;
 
@@ -316,7 +488,7 @@ export function subscribeSceneData(
       if (readyNow) {
         await attachLiveScene();
       } else {
-        onData({ tokens: MOCK_TOKENS, maps: [], grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
+        onData({ tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
       }
 
       if (typeof OBR.scene.onReadyChange === "function") {
@@ -326,7 +498,7 @@ export function subscribeSceneData(
           if (ready) {
             void attachLiveScene();
           } else {
-            onData({ tokens: MOCK_TOKENS, maps: [], grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
+            onData({ tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
           }
         });
       }
