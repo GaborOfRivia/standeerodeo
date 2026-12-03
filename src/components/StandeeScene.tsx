@@ -32,6 +32,12 @@ import {
   type WallAppearance,
 } from "@/lib/wall-customization";
 import { buildRulerLayout, type RulerMeasurement, type RulerShape } from "@/lib/ruler-geometry";
+import {
+  buildVisibilityPolygons,
+  clipSegmentsToVisibility,
+  isPointVisible,
+  type VisionPolygon,
+} from "@/lib/player-vision";
 
 const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
@@ -403,6 +409,61 @@ function RulerSurface({
         </mesh>
       )}
     </>
+  );
+}
+
+function createVisionMaskTexture(grid: GridInfo, polygons: VisionPolygon[]): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Unable to create player vision mask canvas context");
+
+  context.fillStyle = "#000";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.globalCompositeOperation = "destination-out";
+  const centerX = grid.centerX ?? 0;
+  const centerZ = grid.centerZ ?? 0;
+  for (const polygon of polygons) {
+    if (polygon.length < 3) continue;
+    context.beginPath();
+    polygon.forEach(([x, z], index) => {
+      const canvasX = ((x - centerX) / grid.size + 0.5) * canvas.width;
+      const canvasY = ((z - centerZ) / grid.size + 0.5) * canvas.height;
+      if (index === 0) context.moveTo(canvasX, canvasY);
+      else context.lineTo(canvasX, canvasY);
+    });
+    context.closePath();
+    context.fill();
+  }
+  context.globalCompositeOperation = "source-over";
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function PlayerVisionMask({
+  grid,
+  polygons,
+  y,
+}: {
+  grid: GridInfo;
+  polygons: VisionPolygon[];
+  y: number;
+}) {
+  const texture = useMemo(() => createVisionMaskTexture(grid, polygons), [grid, polygons]);
+  useEffect(() => () => texture.dispose(), [texture]);
+
+  return (
+    <mesh
+      position={[grid.centerX ?? 0, y, grid.centerZ ?? 0]}
+      rotation-x={-Math.PI / 2}
+      renderOrder={100}
+    >
+      <planeGeometry args={[grid.size, grid.size]} />
+      <meshBasicMaterial map={texture} transparent depthWrite={false} toneMapped={false} />
+    </mesh>
   );
 }
 
@@ -800,6 +861,7 @@ export default function StandeeScene() {
   const [tokens, setTokens] = useState<Token[]>(MOCK_TOKENS);
   const [maps, setMaps] = useState<MapFloor[]>([]);
   const [walls, setWalls] = useState<WallSegment[]>([]);
+  const [visionWalls, setVisionWalls] = useState<WallSegment[]>([]);
   const [grid, setGrid] = useState<GridInfo>(MOCK_GRID);
   const [source, setSource] = useState<"owlbear" | "mock">("mock");
   const [role, setRole] = useState<"GM" | "PLAYER">();
@@ -831,6 +893,7 @@ export default function StandeeScene() {
         setTokens(d.tokens);
         setMaps(d.maps);
         setWalls(d.walls);
+        setVisionWalls(d.visionWalls);
         setGrid(d.grid);
         setSource(d.source);
         if (d.reason) setDemoReason(d.reason);
@@ -890,7 +953,25 @@ export default function StandeeScene() {
   const gridY = 0.005 + maps.length * 0.001;
   const shadowY = 0.008 + maps.length * 0.001;
   const isGm = role === "GM";
-  const selectedToken = tokens.find((token) => token.id === selectedId);
+  const isPlayerView = source === "owlbear" && !isGm;
+  const visibilityPolygons = useMemo(() => {
+    if (!isPlayerView) return [];
+    const sources = tokens.flatMap((token) =>
+      token.visible !== false && token.visionRangeCells && token.visionRangeCells > 0
+        ? [{ x: token.x, z: token.z, rangeCells: token.visionRangeCells }]
+        : [],
+    );
+    return buildVisibilityPolygons(sources, visionWalls);
+  }, [isPlayerView, tokens, visionWalls]);
+  const visibleTokens = isPlayerView
+    ? tokens.filter((token) => token.visible !== false && isPointVisible([token.x, token.z], visibilityPolygons))
+    : tokens;
+  const visibleMaps = isPlayerView ? maps.filter((map) => map.visible !== false) : maps;
+  const visiblePlayerWalls = useMemo(
+    () => isPlayerView ? clipSegmentsToVisibility(visionWalls, visibilityPolygons) : [],
+    [isPlayerView, visionWalls, visibilityPolygons],
+  );
+  const selectedToken = visibleTokens.find((token) => token.id === selectedId);
   const wallPaths = useMemo(() => {
     const paths = new Map<string, { id: string; name: string; overrides: WallSegment["overrides"] }>();
     for (const wall of walls) {
@@ -912,7 +993,9 @@ export default function StandeeScene() {
     });
   }, []);
   const chipLabel = source === "owlbear"
-    ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
+    ? isPlayerView
+      ? `Player view (${visibleTokens.length} visible)`
+      : `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
     : `Demo tokens — ${initializationError !== null ? "Owlbear initialization failed" : demoReason}`;
 
   return (
@@ -925,7 +1008,7 @@ export default function StandeeScene() {
           <planeGeometry args={[grid.size, grid.size]} />
           <meshStandardMaterial color="#cfc3a6" roughness={1} />
         </mesh>
-        {maps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={0.002 + idx * 0.001} order={idx + 1} />)}
+        {visibleMaps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={0.002 + idx * 0.001} order={idx + 1} />)}
         <Grid
           args={[grid.size, grid.size]}
           cellSize={grid.size / grid.divisions}
@@ -937,6 +1020,9 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
+        {isPlayerView && (
+          <PlayerVisionMask grid={grid} polygons={visibilityPolygons} y={gridY + 0.001} />
+        )}
         <RulerSurface
           activeShape={activeRuler}
           ruler={ruler}
@@ -944,9 +1030,9 @@ export default function StandeeScene() {
           cylinderHeightFt={cylinderHeightFt}
           onChange={setRuler}
         />
-        {isGm && showWalls && (
+        {((isGm && showWalls) || (isPlayerView && visiblePlayerWalls.length > 0)) && (
           <WallsMesh
-            walls={walls}
+            walls={isGm ? walls : visiblePlayerWalls}
             defaults={wallAppearance}
             cutaway={cutaway}
             controls={controls}
@@ -954,7 +1040,7 @@ export default function StandeeScene() {
           />
         )}
         {isGm && showWallOutline && <WallOutline walls={walls} y={gridY + 0.002} />}
-        {tokens.map((t) => (
+        {visibleTokens.map((t) => (
           <Standee
             key={t.id}
             token={t}

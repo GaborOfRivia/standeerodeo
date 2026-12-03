@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildSceneFromItems, loadSceneData, MOCK_TOKENS, subscribeSceneData, type SceneData } from "@/lib/scene-data";
+import {
+  buildSceneFromItems,
+  DYNAMIC_FOG_LIGHT_KEY,
+  loadSceneData,
+  MOCK_TOKENS,
+  subscribeSceneData,
+  type SceneData,
+} from "@/lib/scene-data";
 import type { Image, Item } from "@owlbear-rodeo/sdk";
 
 const obr = vi.hoisted(() => ({
@@ -126,6 +133,33 @@ describe("scene-data", () => {
     ]);
   });
 
+  it("includes closed Dynamic Fog door spans in the player vision blockers", () => {
+    const wall = {
+      id: "wall-with-door",
+      type: "PATH",
+      visible: true,
+      layer: "FOG",
+      commands: [[0, 0, 0], [1, 300, 0]],
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      scale: { x: 1, y: 1 },
+      metadata: {
+        "rodeo.owlbear.dynamic-fog/doors": [
+          {
+            open: false,
+            start: { index: 0, distance: 75 },
+            end: { index: 0, distance: 225 },
+          },
+        ],
+      },
+    } as unknown as Item;
+
+    const scene = buildSceneFromItems([wall], 150);
+    expect(scene.walls).toHaveLength(2);
+    expect(scene.visionWalls).toHaveLength(3);
+    expect(scene.visionWalls[1]).toMatchObject({ x1: 0.5, x2: 1.5 });
+  });
+
   it("converts CHARACTER, MOUNT, and PROP IMAGE items and ignores other layers/types", () => {
     const items: Item[] = [
       makeImageItem({
@@ -225,6 +259,28 @@ describe("scene-data", () => {
     expect(token).not.toHaveProperty("textureUrl");
   });
 
+  it("reads Dynamic Fog character light range in grid cells", () => {
+    const character = makeImageItem({
+      metadata: { [DYNAMIC_FOG_LIGHT_KEY]: { attenuationRadius: 450 } },
+    });
+    const prop = makeImageItem({
+      id: "prop-light",
+      layer: "PROP",
+      metadata: { [DYNAMIC_FOG_LIGHT_KEY]: { attenuationRadius: 900 } },
+    });
+    const hiddenCharacter = makeImageItem({
+      id: "hidden-character",
+      visible: false,
+      metadata: { [DYNAMIC_FOG_LIGHT_KEY]: { attenuationRadius: 900 } },
+    });
+
+    const tokens = buildSceneFromItems([character, prop, hiddenCharacter], 150).tokens;
+
+    expect(tokens[0]).toMatchObject({ visionRangeCells: 3, visible: true });
+    expect(tokens[1]?.visionRangeCells).toBeUndefined();
+    expect(tokens[2]).toMatchObject({ visible: false, visionRangeCells: 6 });
+  });
+
   it("extracts MAP IMAGE floor plane with position, scale, rotation, dimensions, and item.grid.dpi", () => {
     const mapItem = makeImageItem({
       id: "map-1",
@@ -244,6 +300,7 @@ describe("scene-data", () => {
         id: "map-1",
         name: "Dungeon",
         url: "https://example.com/map.webp",
+        visible: true,
         imageWidth: 1000,
         imageHeight: 800,
         x: 2,

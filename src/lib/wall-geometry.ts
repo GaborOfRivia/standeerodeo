@@ -8,7 +8,7 @@ export type WallSegment = {
 };
 
 type Point = [number, number];
-type DoorRange = { start: number; end: number };
+type DoorRange = { start: number; end: number; open: boolean };
 
 const CURVE_STEPS = 8;
 const DOORS_KEY = "rodeo.owlbear.dynamic-fog/doors";
@@ -153,6 +153,7 @@ function readDoorRanges(item: Path): Map<number, DoorRange[]> {
   for (const raw of rawDoors) {
     if (!raw || typeof raw !== "object") continue;
     const door = raw as {
+      open?: unknown;
       start?: { index?: unknown; distance?: unknown };
       end?: { index?: unknown; distance?: unknown };
     };
@@ -172,6 +173,7 @@ function readDoorRanges(item: Path): Map<number, DoorRange[]> {
     list.push({
       start: Math.max(0, Math.min(startDistance, endDistance)),
       end: Math.max(0, Math.max(startDistance, endDistance)),
+      open: door.open === true,
     });
     ranges.set(contourIndex, list);
   }
@@ -190,6 +192,7 @@ function appendContourSegments(
   contourIndex: number,
   doorRanges: DoorRange[],
   dpi: number,
+  respectDoorState: boolean,
 ): void {
   let travelled = 0;
   for (let i = 1; i < contour.length; i++) {
@@ -214,8 +217,13 @@ function appendContourSegments(
       const t1 = uniqueCuts[cut]!;
       if (t1 - t0 < 1e-8) continue;
       const midpointDistance = segmentStart + ((t0 + t1) / 2) * length;
-      const isDoor = doorRanges.some((range) => midpointDistance >= range.start && midpointDistance <= range.end);
-      if (isDoor) continue;
+      const isDoorOpening = doorRanges.some(
+        (range) =>
+          midpointDistance >= range.start &&
+          midpointDistance <= range.end &&
+          (!respectDoorState || range.open),
+      );
+      if (isDoorOpening) continue;
       const start = transformPathPoint(interpolate(a, b, t0), item, dpi);
       const end = transformPathPoint(interpolate(a, b, t1), item, dpi);
       output.push({ id: item.id, name: item.name || "Wall", start, end });
@@ -225,8 +233,7 @@ function appendContourSegments(
   }
 }
 
-/** Converts PATH commands on the FOG layer into world-space X/Z wall segments. Door openings are left as gaps. */
-export function buildFogPathSegments(items: Item[], rawDpi: number): WallSegment[] {
+function buildFogSegments(items: Item[], rawDpi: number, respectDoorState: boolean): WallSegment[] {
   const dpi = Number.isFinite(rawDpi) && rawDpi > 0 ? rawDpi : 150;
   const segments: WallSegment[] = [];
 
@@ -239,9 +246,19 @@ export function buildFogPathSegments(items: Item[], rawDpi: number): WallSegment
     contours.forEach((contour, index) => {
       const totalLength = contour.slice(1).reduce((sum, point, i) => sum + distance(contour[i]!, point), 0);
       const ranges = (doors.get(index) ?? []).filter((range) => range.start < totalLength && range.end > 0);
-      appendContourSegments(segments, item, contour, index, ranges, dpi);
+      appendContourSegments(segments, item, contour, index, ranges, dpi, respectDoorState);
     });
   }
 
   return segments;
+}
+
+/** Converts FOG PATH items into wall segments, leaving all marked door ranges as gaps. */
+export function buildFogPathSegments(items: Item[], rawDpi: number): WallSegment[] {
+  return buildFogSegments(items, rawDpi, false);
+}
+
+/** Converts FOG PATH items into line-of-sight blockers; closed doors remain solid. */
+export function buildFogBlockingSegments(items: Item[], rawDpi: number): WallSegment[] {
+  return buildFogSegments(items, rawDpi, true);
 }

@@ -8,6 +8,8 @@ Temporary area rulers can be selected independently as Cone, Line, Square, Cylin
 
 The 3D view also has a per-user grid-strength slider, soft token contact shadows, and a Focus view action in the selected token panel.
 
+Player view uses the Dynamic Fog light settings on CHARACTER tokens (`rodeo.owlbear.dynamic-fog/light`): `attenuationRadius` sets sight range, visible FOG paths and closed Dynamic Fog doors block sight, and the map is masked outside the combined current vision areas. GM view remains unrestricted.
+
 Outside Owlbear Rodeo, the app uses mock tokens for preview. Inside a room, it reads the live scene and grid through `@owlbear-rodeo/sdk`.
 
 This project was built with [Lovable](https://lovable.dev).

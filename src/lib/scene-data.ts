@@ -1,5 +1,5 @@
 import type { Image, Item, Path, PathCommand } from "@owlbear-rodeo/sdk";
-import { buildFogPathSegments } from "./wall-geometry";
+import { buildFogBlockingSegments, buildFogPathSegments } from "./wall-geometry";
 import OBR, { obrReady } from "./obr-sdk";
 import { WALL_APPEARANCE_KEY, parseWallAppearanceOverrides, type WallAppearanceOverrides } from "./wall-customization";
 
@@ -11,6 +11,8 @@ export type Token = {
   z: number;
   height: number;
   color: string;
+  visible?: boolean;
+  visionRangeCells?: number;
   textureUrl?: string;
   textureKind?: "image" | "video";
   portraitStatus: PortraitStatus;
@@ -19,6 +21,7 @@ export type MapFloor = {
   id: string;
   name: string;
   url: string;
+  visible?: boolean;
   imageWidth: number;
   imageHeight: number;
   x: number;
@@ -45,6 +48,7 @@ export type SceneData = {
   tokens: Token[];
   maps: MapFloor[];
   walls: WallSegment[];
+  visionWalls: WallSegment[];
   wallItemCount: number;
   grid: GridInfo;
   source: "owlbear" | "mock";
@@ -67,6 +71,7 @@ export const PORTRAIT_KEY = "standee/portrait";
 const LEGACY_HEIGHT_KEY = "standee3d/height";
 export const FEET_PER_CELL = 5;
 export const DOORS_METADATA_KEY = "rodeo.owlbear.dynamic-fog/doors";
+export const DYNAMIC_FOG_LIGHT_KEY = "rodeo.owlbear.dynamic-fog/light";
 const DEFAULT_DPI = 150;
 
 const CMD_MOVE = 0;
@@ -282,6 +287,18 @@ function isImageItem(item: Item): item is Image {
   return item.type === "IMAGE";
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function getDynamicFogVisionRange(metadata: Item["metadata"], dpi: number): number | undefined {
+  const rawLight = metadata[DYNAMIC_FOG_LIGHT_KEY];
+  if (!isRecord(rawLight)) return undefined;
+  const radius = rawLight["attenuationRadius"];
+  if (typeof radius !== "number" || !Number.isFinite(radius) || radius <= 0) return undefined;
+  return radius / dpi;
+}
+
 export function isTokenItem(item: Item): item is Image {
   return isImageItem(item) && TOKEN_LAYERS.has(item.layer);
 }
@@ -337,6 +354,7 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
     .map((i, idx) => {
       const rawHeight = i.metadata?.[HEIGHT_KEY] ?? i.metadata?.[LEGACY_HEIGHT_KEY] ?? 0;
       const h = Number(rawHeight);
+      const visionRangeCells = i.layer === "CHARACTER" ? getDynamicFogVisionRange(i.metadata, dpi) : undefined;
       return {
         id: i.id,
         name: getTokenLabel(i),
@@ -344,6 +362,8 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
         z: i.position.y / dpi,
         height: Number.isFinite(h) ? h : 0,
         color: PALETTE[idx % PALETTE.length] ?? "#888",
+        visible: i.visible !== false,
+        ...(visionRangeCells !== undefined ? { visionRangeCells } : {}),
         ...getTokenArt(i),
       };
     });
@@ -363,6 +383,7 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
         id: i.id,
         name: getTokenLabel(i),
         url: i.image?.url ?? "",
+        visible: i.visible !== false,
         imageWidth: rawW,
         imageHeight: rawH,
         x: i.position.x / dpi,
@@ -378,8 +399,11 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
     });
 
   const wallItems = items.filter((i): i is Path => i.type === "PATH" && i.layer === "FOG");
-  const walls: WallSegment[] = wallItems.flatMap((item) =>
-    buildFogPathSegments([item], dpi).map((segment) => ({
+  const mapWallSegments = (
+    segments: ReturnType<typeof buildFogPathSegments>,
+    item: Path,
+  ): WallSegment[] =>
+    segments.map((segment) => ({
       id: segment.id,
       name: segment.name,
       x1: segment.start[0],
@@ -387,10 +411,21 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
       x2: segment.end[0],
       z2: segment.end[1],
       overrides: parseWallAppearanceOverrides(item.metadata?.[WALL_APPEARANCE_KEY]),
-    })),
+    }));
+  const walls = wallItems.flatMap((item) => mapWallSegments(buildFogPathSegments([item], dpi), item));
+  const visionWalls = wallItems.flatMap((item) =>
+    mapWallSegments(buildFogBlockingSegments([item], dpi), item),
   );
 
-  return { tokens, maps, walls, wallItemCount: wallItems.length, grid: computeSceneGrid(tokens, maps), source: "owlbear" };
+  return {
+    tokens,
+    maps,
+    walls,
+    visionWalls,
+    wallItemCount: wallItems.length,
+    grid: computeSceneGrid(tokens, maps),
+    source: "owlbear",
+  };
 }
 
 function formatInitError(error: unknown): Error {
@@ -431,12 +466,12 @@ export async function waitForSceneReady(isCancelled?: () => boolean): Promise<bo
 export async function loadSceneData(): Promise<SceneData> {
   try {
     if (!OBR.isAvailable) {
-      return { tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" };
+      return { tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" };
     }
     await obrReady();
     const sceneReady = await waitForSceneReady();
     if (!sceneReady) {
-      return { tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" };
+      return { tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" };
     }
     const [items, dpi] = await Promise.all([OBR.scene.items.getItems(), OBR.scene.grid.getDpi()]);
     return buildSceneFromItems(items, dpi);
@@ -451,7 +486,7 @@ export function subscribeSceneData(
   onError: (error: unknown) => void,
 ): () => void {
   if (!OBR.isAvailable) {
-    onData({ tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" });
+    onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" });
     return () => {};
   }
 
@@ -498,7 +533,7 @@ export function subscribeSceneData(
 
   const start = async () => {
     try {
-      onData({ tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear Rodeo" });
+      onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear Rodeo" });
       await obrReady();
       if (!active) return;
 
@@ -508,7 +543,7 @@ export function subscribeSceneData(
       if (readyNow) {
         await attachLiveScene();
       } else {
-        onData({ tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
+        onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
       }
 
       if (typeof OBR.scene.onReadyChange === "function") {
@@ -518,7 +553,7 @@ export function subscribeSceneData(
           if (ready) {
             void attachLiveScene();
           } else {
-            onData({ tokens: MOCK_TOKENS, maps: [], walls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
+            onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
           }
         });
       }

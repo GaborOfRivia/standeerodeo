@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Item } from "@owlbear-rodeo/sdk";
-import { buildFogPathSegments } from "@/lib/wall-geometry";
+import { buildFogBlockingSegments, buildFogPathSegments } from "@/lib/wall-geometry";
 
 function pathItem(
   commands: unknown[],
@@ -92,6 +92,31 @@ describe("buildFogPathSegments", () => {
     expect(segments).toHaveLength(2);
     expect(segments[0]).toMatchObject({ start: [1, 2], end: [1.5, 2] });
     expect(segments[1]).toMatchObject({ start: [2.5, 2], end: [3, 2] });
+  });
+
+  it("keeps closed doors solid for line of sight and leaves open doors unblocked", () => {
+    const makeDoor = (open: boolean) =>
+      pathItem(
+        [[0, 0, 0], [1, 300, 0]],
+        {
+          metadata: {
+            "rodeo.owlbear.dynamic-fog/doors": [
+              {
+                open,
+                start: { index: 0, distance: 75 },
+                end: { index: 0, distance: 225 },
+              },
+            ],
+          },
+        },
+      );
+
+    const closedDoor = buildFogBlockingSegments([makeDoor(false)], 150);
+    const openDoor = buildFogBlockingSegments([makeDoor(true)], 150);
+
+    expect(closedDoor).toHaveLength(3);
+    expect(closedDoor[1]).toMatchObject({ start: [1.5, 2], end: [2.5, 2] });
+    expect(openDoor).toHaveLength(2);
   });
 
   it("handles an empty path and falls back to the default DPI", () => {
