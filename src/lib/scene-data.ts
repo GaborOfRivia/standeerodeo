@@ -117,7 +117,7 @@ export function extractWallSegments(item: Path, rawDpi: number): WallSegment[] {
   };
 
   for (const cmd of commands) {
-    if (!Array.isArray(cmd) || cmd.length === 0) continue;
+    if (!Array.isArray(cmd)) continue;
     const type = cmd[0];
     if (type === CMD_MOVE) {
       const x = Number(cmd[1] ?? 0);

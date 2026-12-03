@@ -35,3 +35,4 @@ use the editor.
 - Resolve the SDK's events import to the browser events package so EventEmitter is not replaced by a Node builtin stub.
 - The Debug tab (src/lib/obr-debug.ts) is read-only: only OBR get* calls, never add/update/delete.
 - Keep a React error boundary around the app and scene content, with shared plain-text diagnostics for router and Owlbear failures, because router boundaries can otherwise hide render errors.
+- Wall cutaway uses a merged mesh with segment-midpoint attributes and smoothed shader uniforms; only scene-item changes rebuild geometry, to keep orbiting inexpensive on phones.

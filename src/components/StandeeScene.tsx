@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
+import { Button } from "@/components/ui/button";
 import TokenPanel from "@/components/TokenPanel";
 import { removeMapDiagnostic, setMapDiagnostic } from "@/components/map-diagnostics";
 import {
@@ -19,6 +20,7 @@ import {
   type WallSegment,
 } from "@/lib/scene-data";
 import { loadSceneTexture } from "@/lib/texture-loader";
+import { cutawayBlend, smoothCutaway, WALL_CUTAWAY } from "@/lib/wall-cutaway";
 
 const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
@@ -333,7 +335,64 @@ function CameraRig({
 
 const WALL_THICKNESS = 0.1;
 
-function WallsMesh({ walls, heightFt }: { walls: WallSegment[]; heightFt: number }) {
+function WallsMesh({ walls, heightFt, cutaway, controls }: {
+  walls: WallSegment[];
+  heightFt: number;
+  cutaway: boolean;
+  controls: React.RefObject<OrbitImpl | null>;
+}) {
+  const uniforms = useMemo(() => ({
+    cutawayTarget: { value: new THREE.Vector2() },
+    cutawayDirection: { value: new THREE.Vector2() },
+    cutawayAmount: { value: 0 },
+    cutawayHeightRatio: { value: 1 },
+  }), []);
+  const material = useMemo(() => {
+    const mat = new THREE.MeshStandardMaterial({ color: "#8f7e6a", roughness: 0.85 });
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader.replace("#include <common>", `
+        #include <common>
+        attribute vec2 segmentMidpoint;
+        uniform vec2 cutawayTarget;
+        uniform vec2 cutawayDirection;
+        uniform float cutawayAmount;
+        uniform float cutawayHeightRatio;
+      `).replace("#include <begin_vertex>", `
+        #include <begin_vertex>
+        vec2 fromTarget = segmentMidpoint - cutawayTarget;
+        float distanceToTarget = length(fromTarget);
+        float facing = dot(fromTarget / max(distanceToTarget, 0.0001), cutawayDirection);
+        float nearSide = smoothstep(${WALL_CUTAWAY.dotStart}, ${WALL_CUTAWAY.dotFull}, facing)
+          * (1.0 - smoothstep(${WALL_CUTAWAY.distanceFull}.0, ${WALL_CUTAWAY.distanceEnd}.0, distanceToTarget));
+        transformed.y *= mix(1.0, cutawayHeightRatio, nearSide * cutawayAmount);
+      `);
+    };
+    mat.customProgramCacheKey = () => "wall-cutaway-v1";
+    return mat;
+  }, [uniforms]);
+  useEffect(() => () => material.dispose(), [material]);
+
+  useFrame(({ camera }, delta) => {
+    const target = controls.current?.target;
+    if (!target) return;
+    const dx = camera.position.x - target.x;
+    const dz = camera.position.z - target.z;
+    const horizontal = Math.hypot(dx, dz);
+    const distance = Math.hypot(horizontal, camera.position.y - target.y);
+    const blend = cutawayBlend(delta);
+    uniforms.cutawayTarget.value.set(target.x, target.z);
+    if (horizontal > 0.0001) {
+      uniforms.cutawayDirection.value.x += (dx / horizontal - uniforms.cutawayDirection.value.x) * blend;
+      uniforms.cutawayDirection.value.y += (dz / horizontal - uniforms.cutawayDirection.value.y) * blend;
+    }
+    const amount = cutaway ? smoothCutaway(
+      WALL_CUTAWAY.horizontalStart, WALL_CUTAWAY.horizontalFull, horizontal / Math.max(distance, 0.0001),
+    ) : 0;
+    uniforms.cutawayAmount.value += (amount - uniforms.cutawayAmount.value) * blend;
+    uniforms.cutawayHeightRatio.value = heightFt > 0 ? Math.min(heightFt, WALL_CUTAWAY.heightFt) / heightFt : 1;
+  });
+
   const geometry = useMemo(() => {
     const boxes: THREE.BufferGeometry[] = [];
     for (const seg of walls) {
@@ -345,6 +404,12 @@ function WallsMesh({ walls, heightFt }: { walls: WallSegment[]; heightFt: number
       box.translate(0, 0.5, 0);
       box.rotateY(-Math.atan2(dz, dx));
       box.translate((seg.x1 + seg.x2) / 2, 0, (seg.z1 + seg.z2) / 2);
+      const midpoints = new Float32Array(box.getAttribute("position").count * 2);
+      for (let i = 0; i < midpoints.length; i += 2) {
+        midpoints[i] = (seg.x1 + seg.x2) / 2;
+        midpoints[i + 1] = (seg.z1 + seg.z2) / 2;
+      }
+      box.setAttribute("segmentMidpoint", new THREE.BufferAttribute(midpoints, 2));
       boxes.push(box);
     }
     if (boxes.length === 0) return null;
@@ -359,9 +424,7 @@ function WallsMesh({ walls, heightFt }: { walls: WallSegment[]; heightFt: number
   if (!geometry || heightCells <= 0) return null;
 
   return (
-    <mesh geometry={geometry} scale={[1, heightCells, 1]} renderOrder={5}>
-      <meshStandardMaterial color="#8f7e6a" roughness={0.85} />
-    </mesh>
+    <mesh geometry={geometry} material={material} scale={[1, heightCells, 1]} renderOrder={5} />
   );
 }
 
@@ -403,6 +466,7 @@ export default function StandeeScene() {
   const [role, setRole] = useState<"GM" | "PLAYER">();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showWalls, setShowWalls] = useState(true);
+  const [cutaway, setCutaway] = useState<boolean>(WALL_CUTAWAY.defaultEnabled);
   const [wallHeightFt, setWallHeightFt] = useState(10);
   const [showWallOutline, setShowWallOutline] = useState(false);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
@@ -470,7 +534,7 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
-        {isGm && showWalls && <WallsMesh walls={walls} heightFt={wallHeightFt} />}
+        {isGm && showWalls && <WallsMesh walls={walls} heightFt={wallHeightFt} cutaway={cutaway} controls={controls} />}
         {isGm && showWallOutline && <WallOutline walls={walls} y={gridY + 0.002} />}
         {tokens.map((t) => <Standee key={t.id} token={t} shadowY={shadowY} onSelect={setSelectedId} />)}
         <OrbitControls
@@ -503,6 +567,16 @@ export default function StandeeScene() {
           >
             Walls
           </button>
+          <Button
+            type="button"
+            size="sm"
+            variant={cutaway ? "default" : "secondary"}
+            aria-pressed={cutaway}
+            onClick={() => setCutaway((v) => !v)}
+            className="h-auto rounded px-2 py-1"
+          >
+            Cutaway
+          </Button>
           <label className="flex items-center gap-1.5 text-foreground">
             <span>Height</span>
             <input

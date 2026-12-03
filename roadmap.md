@@ -4,3 +4,4 @@
 - [x] Use separate portrait metadata with still-image and video-first-frame fallbacks.
 - [x] Add a tap-to-open GM-only portrait and height editor.
 - [x] Show token portrait status in the Debug tab and verify the flows.
+- [x] Add default-on shader wall cutaway and verify the midpoint, distance, height, and top-down rules.
