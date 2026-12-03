@@ -1,6 +1,6 @@
 import { FEET_PER_CELL } from "./scene-data";
 
-export const RULER_SHAPES = ["cone", "line", "square", "cylinder", "emanation", "sphere"] as const;
+export const RULER_SHAPES = ["cone", "line", "cube", "cylinder", "emanation", "sphere"] as const;
 export type RulerShape = (typeof RULER_SHAPES)[number];
 export type RulerPoint = { x: number; z: number };
 export type RulerMeasurement = {
@@ -44,7 +44,7 @@ export function buildRulerLayout(measurement: RulerMeasurement): RulerLayout | n
   const directionZ = dz / radiusCells;
   const normalX = -directionZ;
   const normalZ = directionX;
-  const heightCells = cylinderHeightFt / FEET_PER_CELL;
+  const heightCells = shape === "cube" ? radiusCells : cylinderHeightFt / FEET_PER_CELL;
   let footprint: Array<[number, number]> = [];
   let label = "";
   let labelPosition: [number, number, number] = [dx / 2, 0.1, dz / 2];
@@ -72,17 +72,17 @@ export function buildRulerLayout(measurement: RulerMeasurement): RulerLayout | n
       label = `Line · ${formatFeet(radiusCells)} × ${formatFeet(LINE_WIDTH_CELLS)}`;
       break;
     }
-    case "square":
+    case "cube":
       footprint = [
         [0, 0],
         [dx, dz],
         [dx + normalX * radiusCells, dz + normalZ * radiusCells],
         [normalX * radiusCells, normalZ * radiusCells],
       ];
-      label = `Square · ${formatFeet(radiusCells)} side`;
+      label = `Cube · ${formatFeet(radiusCells)} side`;
       labelPosition = [
         dx / 2 + (normalX * radiusCells) / 2,
-        0.1,
+        heightCells + 0.2,
         dz / 2 + (normalZ * radiusCells) / 2,
       ];
       break;

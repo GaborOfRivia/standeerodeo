@@ -3,7 +3,7 @@ import { RULER_SHAPES, type RulerShape } from "@/lib/ruler-geometry";
 const LABELS: Record<RulerShape, string> = {
   cone: "Cone",
   line: "Line",
-  square: "Square",
+  cube: "Cube",
   cylinder: "Cylinder",
   emanation: "Emanation",
   sphere: "Sphere",

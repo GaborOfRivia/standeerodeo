@@ -230,7 +230,7 @@ function Standee({
 const RULER_COLORS: Record<RulerShape, string> = {
   cone: "#f97316",
   line: "#eab308",
-  square: "#3b82f6",
+  cube: "#3b82f6",
   cylinder: "#a855f7",
   emanation: "#10b981",
   sphere: "#06b6d4",
@@ -238,21 +238,31 @@ const RULER_COLORS: Record<RulerShape, string> = {
 
 function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
   const layout = useMemo(() => buildRulerLayout(measurement), [measurement]);
-  const footprintGeometry = useMemo(() => {
+  const footprintShape = useMemo(() => {
     if (!layout || layout.footprint.length < 3) return null;
     const shape = new THREE.Shape();
     const [firstX, firstZ] = layout.footprint[0]!;
     shape.moveTo(firstX, -firstZ);
     for (const [x, z] of layout.footprint.slice(1)) shape.lineTo(x, -z);
     shape.closePath();
-    return new THREE.ShapeGeometry(shape);
+    return shape;
   }, [layout]);
+  const footprintGeometry = useMemo(() => {
+    return footprintShape ? new THREE.ShapeGeometry(footprintShape) : null;
+  }, [footprintShape]);
   const footprintOutline = useMemo(
     () => footprintGeometry ? new THREE.EdgesGeometry(footprintGeometry) : null,
     [footprintGeometry],
   );
   const volumeGeometry = useMemo(() => {
     if (!layout) return null;
+    if (layout.shape === "cube" && footprintShape) {
+      return new THREE.ExtrudeGeometry(footprintShape, {
+        depth: layout.heightCells,
+        steps: 1,
+        bevelEnabled: false,
+      });
+    }
     if (layout.shape === "cylinder") {
       return new THREE.CylinderGeometry(layout.radiusCells, layout.radiusCells, layout.heightCells, 32, 1, true);
     }
@@ -260,7 +270,7 @@ function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
       return new THREE.SphereGeometry(layout.radiusCells, 24, 16);
     }
     return null;
-  }, [layout]);
+  }, [footprintShape, layout]);
   const volumeOutline = useMemo(
     () => volumeGeometry ? new THREE.EdgesGeometry(volumeGeometry, 1) : null,
     [volumeGeometry],
@@ -275,25 +285,31 @@ function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
 
   if (!layout) return null;
   const color = RULER_COLORS[layout.shape];
+  const isCube = layout.shape === "cube";
   const isSphere = layout.shape === "sphere";
   const isEmanation = layout.shape === "emanation";
   const isCylinder = layout.shape === "cylinder";
-  const volumeCenterY = isCylinder ? layout.heightCells / 2 : layout.radiusCells;
+  const volumeCenterY = isCube ? 0 : isCylinder ? layout.heightCells / 2 : layout.radiusCells;
 
   return (
     <group position={[measurement.start.x, 0.02, measurement.start.z]} renderOrder={10}>
-      {footprintGeometry && (
+      {footprintGeometry && !isCube && (
         <mesh geometry={footprintGeometry} rotation-x={-Math.PI / 2} renderOrder={10}>
           <meshBasicMaterial color={color} transparent opacity={0.22} depthWrite={false} side={THREE.DoubleSide} />
         </mesh>
       )}
-      {footprintOutline && (
+      {footprintOutline && !isCube && (
         <lineSegments geometry={footprintOutline} rotation-x={-Math.PI / 2} renderOrder={11}>
           <lineBasicMaterial color={color} depthTest={false} />
         </lineSegments>
       )}
       {volumeGeometry && (
-        <mesh geometry={volumeGeometry} position-y={volumeCenterY} renderOrder={10}>
+        <mesh
+          geometry={volumeGeometry}
+          position-y={volumeCenterY}
+          rotation-x={isCube ? -Math.PI / 2 : 0}
+          renderOrder={10}
+        >
           <meshBasicMaterial
             color={color}
             transparent
@@ -305,7 +321,12 @@ function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
         </mesh>
       )}
       {volumeOutline && (
-        <lineSegments geometry={volumeOutline} position-y={volumeCenterY} renderOrder={11}>
+        <lineSegments
+          geometry={volumeOutline}
+          position-y={volumeCenterY}
+          rotation-x={isCube ? -Math.PI / 2 : 0}
+          renderOrder={11}
+        >
           <lineBasicMaterial color={color} transparent opacity={isSphere || isCylinder ? 0.8 : 0} depthTest={false} />
         </lineSegments>
       )}

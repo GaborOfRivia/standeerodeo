@@ -22,12 +22,14 @@ describe("buildRulerLayout", () => {
     expect(line?.label).toBe("Line · 25 ft × 5 ft");
   });
 
-  it("uses the drag length as the square side and sets cylinder height separately", () => {
-    const square = buildRulerLayout(measurement("square"));
+  it("uses the drag length for every cube edge and sets cylinder height separately", () => {
+    const cube = buildRulerLayout(measurement("cube"));
     const cylinder = buildRulerLayout(measurement("cylinder"));
 
-    expect(square?.footprint).toHaveLength(4);
-    expect(square?.label).toBe("Square · 25 ft side");
+    expect(cube?.footprint).toHaveLength(4);
+    expect(cube?.heightCells).toBe(5);
+    expect(cube?.label).toBe("Cube · 25 ft side");
+    expect(cube?.labelPosition[1]).toBe(5.2);
     expect(cylinder?.radiusCells).toBe(5);
     expect(cylinder?.heightCells).toBe(2);
     expect(cylinder?.label).toBe("Cylinder · radius 25 ft · height 10 ft");
