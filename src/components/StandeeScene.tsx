@@ -6,6 +6,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
 import { Button } from "@/components/ui/button";
+import RulerToolbar from "@/components/RulerToolbar";
 import TokenPanel from "@/components/TokenPanel";
 import WallCustomizationPanel from "@/components/WallCustomizationPanel";
 import { removeMapDiagnostic, setMapDiagnostic } from "@/components/map-diagnostics";
@@ -30,6 +31,7 @@ import {
   resolveWallAppearance,
   type WallAppearance,
 } from "@/lib/wall-customization";
+import { buildRulerLayout, type RulerMeasurement, type RulerShape } from "@/lib/ruler-geometry";
 
 const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
@@ -144,7 +146,17 @@ function useCardTexture(token: Token) {
   return { texture: active?.texture ?? placeholder, aspect: active?.aspect ?? CARD_ASPECT };
 }
 
-function Standee({ token, shadowY, onSelect }: { token: Token; shadowY: number; onSelect: (id: string) => void }) {
+function Standee({
+  token,
+  shadowY,
+  interactive,
+  onSelect,
+}: {
+  token: Token;
+  shadowY: number;
+  interactive: boolean;
+  onSelect: (id: string) => void;
+}) {
   const { texture, aspect } = useCardTexture(token);
   const w = STANDEE_H * aspect;
   const elevation = token.height / FEET_PER_CELL;
@@ -159,6 +171,7 @@ function Standee({ token, shadowY, onSelect }: { token: Token; shadowY: number; 
     <group
       position={[token.x, 0, token.z]}
       onClick={(event) => {
+        if (!interactive) return;
         if (event.delta > 6) return;
         event.stopPropagation();
         onSelect(token.id);
@@ -181,6 +194,191 @@ function Standee({ token, shadowY, onSelect }: { token: Token; shadowY: number; 
         )}
       </group>
     </group>
+  );
+}
+
+const RULER_COLORS: Record<RulerShape, string> = {
+  cone: "#f97316",
+  line: "#eab308",
+  square: "#3b82f6",
+  cylinder: "#a855f7",
+  emanation: "#10b981",
+  sphere: "#06b6d4",
+};
+
+function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
+  const layout = useMemo(() => buildRulerLayout(measurement), [measurement]);
+  const footprintGeometry = useMemo(() => {
+    if (!layout || layout.footprint.length < 3) return null;
+    const shape = new THREE.Shape();
+    const [firstX, firstZ] = layout.footprint[0]!;
+    shape.moveTo(firstX, -firstZ);
+    for (const [x, z] of layout.footprint.slice(1)) shape.lineTo(x, -z);
+    shape.closePath();
+    return new THREE.ShapeGeometry(shape);
+  }, [layout]);
+  const footprintOutline = useMemo(
+    () => footprintGeometry ? new THREE.EdgesGeometry(footprintGeometry) : null,
+    [footprintGeometry],
+  );
+  const volumeGeometry = useMemo(() => {
+    if (!layout) return null;
+    if (layout.shape === "cylinder") {
+      return new THREE.CylinderGeometry(layout.radiusCells, layout.radiusCells, layout.heightCells, 32, 1, true);
+    }
+    if (layout.shape === "sphere" || layout.shape === "emanation") {
+      return new THREE.SphereGeometry(layout.radiusCells, 24, 16);
+    }
+    return null;
+  }, [layout]);
+  const volumeOutline = useMemo(
+    () => volumeGeometry ? new THREE.EdgesGeometry(volumeGeometry, 1) : null,
+    [volumeGeometry],
+  );
+
+  useEffect(() => () => {
+    footprintGeometry?.dispose();
+    footprintOutline?.dispose();
+    volumeGeometry?.dispose();
+    volumeOutline?.dispose();
+  }, [footprintGeometry, footprintOutline, volumeGeometry, volumeOutline]);
+
+  if (!layout) return null;
+  const color = RULER_COLORS[layout.shape];
+  const isSphere = layout.shape === "sphere";
+  const isEmanation = layout.shape === "emanation";
+  const isCylinder = layout.shape === "cylinder";
+  const volumeCenterY = isCylinder ? layout.heightCells / 2 : layout.radiusCells;
+
+  return (
+    <group position={[measurement.start.x, 0.02, measurement.start.z]} renderOrder={10}>
+      {footprintGeometry && (
+        <mesh geometry={footprintGeometry} rotation-x={-Math.PI / 2} renderOrder={10}>
+          <meshBasicMaterial color={color} transparent opacity={0.22} depthWrite={false} side={THREE.DoubleSide} />
+        </mesh>
+      )}
+      {footprintOutline && (
+        <lineSegments geometry={footprintOutline} rotation-x={-Math.PI / 2} renderOrder={11}>
+          <lineBasicMaterial color={color} depthTest={false} />
+        </lineSegments>
+      )}
+      {volumeGeometry && (
+        <mesh geometry={volumeGeometry} position-y={volumeCenterY} renderOrder={10}>
+          <meshBasicMaterial
+            color={color}
+            transparent
+            opacity={isEmanation ? 0.38 : 0.16}
+            wireframe={isEmanation}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+      )}
+      {volumeOutline && (
+        <lineSegments geometry={volumeOutline} position-y={volumeCenterY} renderOrder={11}>
+          <lineBasicMaterial color={color} transparent opacity={isSphere || isCylinder ? 0.8 : 0} depthTest={false} />
+        </lineSegments>
+      )}
+      {isEmanation && (
+        <mesh position-y={0.06}>
+          <sphereGeometry args={[0.08, 8, 6]} />
+          <meshBasicMaterial color={color} />
+        </mesh>
+      )}
+      <Text
+        position={layout.labelPosition}
+        fontSize={0.22}
+        color={color}
+        outlineWidth={0.015}
+        outlineColor="#ffffff"
+        anchorX="center"
+        anchorY="middle"
+      >
+        {layout.label}
+      </Text>
+    </group>
+  );
+}
+
+function RulerSurface({
+  activeShape,
+  ruler,
+  grid,
+  cylinderHeightFt,
+  onChange,
+}: {
+  activeShape: RulerShape | null;
+  ruler: RulerMeasurement | null;
+  grid: GridInfo;
+  cylinderHeightFt: number;
+  onChange: (measurement: RulerMeasurement) => void;
+}) {
+  const drawing = useRef(false);
+  const dragStart = useRef<RulerMeasurement["start"] | null>(null);
+  useEffect(() => {
+    drawing.current = false;
+    dragStart.current = null;
+  }, [activeShape]);
+
+  const updateAt = (event: { point: THREE.Vector3 }, start?: RulerMeasurement["start"]) => {
+    if (!activeShape) return;
+    const point = { x: event.point.x, z: event.point.z };
+    const origin = start ?? point;
+    onChange({
+      shape: activeShape,
+      start: origin,
+      end: point,
+      cylinderHeightFt,
+    });
+  };
+
+  return (
+    <>
+      {ruler && <RulerPreview measurement={{ ...ruler, cylinderHeightFt }} />}
+      {activeShape && (
+        <mesh
+          position={[grid.centerX ?? 0, 0.02, grid.centerZ ?? 0]}
+          rotation-x={-Math.PI / 2}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+            drawing.current = true;
+            dragStart.current = { x: event.point.x, z: event.point.z };
+            const target = event.target;
+            if (target && "setPointerCapture" in target && typeof target.setPointerCapture === "function") {
+              target.setPointerCapture(event.pointerId);
+            }
+            updateAt(event);
+          }}
+          onPointerMove={(event) => {
+            if (!drawing.current || !dragStart.current) return;
+            event.stopPropagation();
+            updateAt(event, dragStart.current);
+          }}
+          onPointerUp={(event) => {
+            if (!drawing.current || !dragStart.current) return;
+            event.stopPropagation();
+            updateAt(event, dragStart.current);
+            drawing.current = false;
+            dragStart.current = null;
+            const target = event.target;
+            if (target && "releasePointerCapture" in target && typeof target.releasePointerCapture === "function") {
+              target.releasePointerCapture(event.pointerId);
+            }
+          }}
+          onPointerCancel={(event) => {
+            drawing.current = false;
+            dragStart.current = null;
+            const target = event.target;
+            if (target && "releasePointerCapture" in target && typeof target.releasePointerCapture === "function") {
+              target.releasePointerCapture(event.pointerId);
+            }
+          }}
+        >
+          <planeGeometry args={[grid.size * 3, grid.size * 3]} />
+          <meshBasicMaterial transparent opacity={0} colorWrite={false} depthWrite={false} />
+        </mesh>
+      )}
+    </>
   );
 }
 
@@ -574,6 +772,9 @@ export default function StandeeScene() {
   const [wallAppearance, setWallAppearance] = useState<WallAppearance>(DEFAULT_WALL_APPEARANCE);
   const [showWallSettings, setShowWallSettings] = useState(false);
   const [showWallOutline, setShowWallOutline] = useState(false);
+  const [activeRuler, setActiveRuler] = useState<RulerShape | null>(null);
+  const [ruler, setRuler] = useState<RulerMeasurement | null>(null);
+  const [cylinderHeightFt, setCylinderHeightFt] = useState(10);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
@@ -685,6 +886,13 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
+        <RulerSurface
+          activeShape={activeRuler}
+          ruler={ruler}
+          grid={grid}
+          cylinderHeightFt={cylinderHeightFt}
+          onChange={setRuler}
+        />
         {isGm && showWalls && (
           <WallsMesh
             walls={walls}
@@ -695,10 +903,19 @@ export default function StandeeScene() {
           />
         )}
         {isGm && showWallOutline && <WallOutline walls={walls} y={gridY + 0.002} />}
-        {tokens.map((t) => <Standee key={t.id} token={t} shadowY={shadowY} onSelect={setSelectedId} />)}
+        {tokens.map((t) => (
+          <Standee
+            key={t.id}
+            token={t}
+            shadowY={shadowY}
+            interactive={activeRuler === null}
+            onSelect={setSelectedId}
+          />
+        ))}
         <OrbitControls
           ref={controls}
           makeDefault
+          enabled={activeRuler === null}
           enableDamping
           dampingFactor={0.12}
           rotateSpeed={0.7}
@@ -768,6 +985,22 @@ export default function StandeeScene() {
           onClose={() => setShowWallSettings(false)}
         />
       )}
+      <RulerToolbar
+        activeShape={activeRuler}
+        hasMeasurement={ruler !== null}
+        cylinderHeightFt={cylinderHeightFt}
+        onSelect={(shape) => {
+          if (shape === activeRuler) {
+            setActiveRuler(null);
+            return;
+          }
+          setActiveRuler(shape);
+          setRuler(null);
+        }}
+        onClear={() => setRuler(null)}
+        onDone={() => setActiveRuler(null)}
+        onCylinderHeightChange={setCylinderHeightFt}
+      />
       <button
         type="button"
         onClick={() => setTopDown((v) => !v)}
@@ -781,7 +1014,7 @@ export default function StandeeScene() {
         <span className="hidden sm:inline">{topDown ? "Tilt" : "Top-down"}</span>
       </button>
       {selectedToken && <TokenPanel token={selectedToken} role={role} onClose={() => setSelectedId(null)} />}
-      {!selectedToken && <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
+      {!selectedToken && !activeRuler && !ruler && <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
         Drag to orbit · Pinch to zoom · Two fingers to pan
       </p>}
     </div>
