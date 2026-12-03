@@ -37,6 +37,26 @@ const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
 
 type LoadedArt = { url: string; texture: THREE.Texture; aspect: number };
+type CameraFocusRequest = { sequence: number; target: [number, number, number] };
+
+function createContactShadowTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+
+  const gradient = context.createRadialGradient(64, 64, 4, 64, 64, 64);
+  gradient.addColorStop(0, "rgba(0, 0, 0, 0.3)");
+  gradient.addColorStop(0.45, "rgba(0, 0, 0, 0.14)");
+  gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 128, 128);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
 
 function useCardTexture(token: Token) {
   const { name, color, textureUrl, textureKind } = token;
@@ -149,11 +169,13 @@ function useCardTexture(token: Token) {
 function Standee({
   token,
   shadowY,
+  contactShadow,
   interactive,
   onSelect,
 }: {
   token: Token;
   shadowY: number;
+  contactShadow: THREE.Texture | null;
   interactive: boolean;
   onSelect: (id: string) => void;
 }) {
@@ -177,10 +199,12 @@ function Standee({
         onSelect(token.id);
       }}
     >
-      <mesh rotation-x={-Math.PI / 2} position-y={shadowY}>
-        <circleGeometry args={[0.35, 24]} />
-        <meshBasicMaterial color="#000" transparent opacity={0.35} />
-      </mesh>
+      {contactShadow && (
+        <mesh rotation-x={-Math.PI / 2} position-y={shadowY} scale={[1.25, 0.8, 1]}>
+          <circleGeometry args={[0.45, 32]} />
+          <meshBasicMaterial map={contactShadow} transparent depthWrite={false} toneMapped={false} />
+        </mesh>
+      )}
       {token.height > 0 && <Line points={[[0, shadowY, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
       <group ref={card} position-y={elevation + STANDEE_H / 2}>
         <mesh>
@@ -487,11 +511,13 @@ function CameraRig({
   topDown,
   controls,
   focusCenter,
+  focusRequest,
   source,
 }: {
   topDown: boolean;
   controls: React.RefObject<OrbitImpl | null>;
   focusCenter: [number, number, number];
+  focusRequest: CameraFocusRequest | null;
   source: "owlbear" | "mock";
 }) {
   const { camera } = useThree();
@@ -499,6 +525,9 @@ function CameraRig({
   const desiredCamera = useRef(new THREE.Vector3());
   const animating = useRef(false);
   const framedLive = useRef(false);
+  const lastFocusSequence = useRef(0);
+  const lastSource = useRef<"owlbear" | "mock" | null>(null);
+  const lastFocusCenter = useRef<[number, number, number] | null>(null);
   // A user gesture cancels the camera animation so touch orbiting is never pulled back.
   useEffect(() => {
     const c = controls.current;
@@ -510,15 +539,23 @@ function CameraRig({
 
   useEffect(() => {
     const currentTarget = controls.current?.target ?? desiredTarget.current;
-    if (source === "owlbear" && !framedLive.current) {
+    const sourceChanged = source !== lastSource.current;
+    const centerChanged = !lastFocusCenter.current
+      || focusCenter.some((coordinate, index) => coordinate !== lastFocusCenter.current?.[index]);
+    if (focusRequest && focusRequest.sequence !== lastFocusSequence.current) {
+      lastFocusSequence.current = focusRequest.sequence;
+      desiredTarget.current.set(...focusRequest.target);
+    } else if (source === "owlbear" && !framedLive.current) {
       framedLive.current = true;
       desiredTarget.current.set(...focusCenter);
-    } else if (source === "mock") {
+    } else if (source === "mock" && (sourceChanged || centerChanged)) {
       framedLive.current = false;
       desiredTarget.current.set(...focusCenter);
     } else {
       desiredTarget.current.copy(currentTarget);
     }
+    lastSource.current = source;
+    lastFocusCenter.current = focusCenter;
     animating.current = true;
     const d = 14;
     const offset = topDown ? [0, d * 1.3, 0.001] : [0, d * Math.SQRT1_2, d * Math.SQRT1_2];
@@ -527,7 +564,7 @@ function CameraRig({
       desiredTarget.current.y + (offset[1] ?? 0),
       desiredTarget.current.z + (offset[2] ?? 0),
     );
-  }, [topDown, source, focusCenter, controls]);
+  }, [topDown, source, focusCenter, focusRequest, controls]);
 
   useFrame((_, delta) => {
     const k = 1 - Math.exp(-6 * Math.min(delta, 0.05));
@@ -775,12 +812,18 @@ export default function StandeeScene() {
   const [activeRuler, setActiveRuler] = useState<RulerShape | null>(null);
   const [ruler, setRuler] = useState<RulerMeasurement | null>(null);
   const [cylinderHeightFt, setCylinderHeightFt] = useState(10);
+  const [gridStrength, setGridStrength] = useState(70);
+  const [focusRequest, setFocusRequest] = useState<CameraFocusRequest | null>(null);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
   const [initializationError, setInitializationError] = useState<unknown>(null);
   const [wallTextureError, setWallTextureError] = useState<{ url: string; reason: string } | null>(null);
   const controls = useRef<OrbitImpl | null>(null);
+  const focusSequence = useRef(0);
+  const contactShadow = useMemo(createContactShadowTexture, []);
+
+  useEffect(() => () => contactShadow?.dispose(), [contactShadow]);
 
   useEffect(() => {
     return subscribeSceneData(
@@ -862,6 +905,12 @@ export default function StandeeScene() {
   const handleWallTextureError = useCallback((url: string, reason: string) => {
     setWallTextureError({ url, reason });
   }, []);
+  const focusToken = useCallback((token: Token) => {
+    setFocusRequest({
+      sequence: ++focusSequence.current,
+      target: [token.x, token.height / FEET_PER_CELL + STANDEE_H / 2, token.z],
+    });
+  }, []);
   const chipLabel = source === "owlbear"
     ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
     : `Demo tokens — ${initializationError !== null ? "Owlbear initialization failed" : demoReason}`;
@@ -883,6 +932,8 @@ export default function StandeeScene() {
           sectionSize={5}
           cellColor="#7a6a4f"
           sectionColor="#3d3326"
+          cellThickness={0.5 * gridStrength / 100}
+          sectionThickness={gridStrength / 100}
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
@@ -908,6 +959,7 @@ export default function StandeeScene() {
             key={t.id}
             token={t}
             shadowY={shadowY}
+            contactShadow={contactShadow}
             interactive={activeRuler === null}
             onSelect={setSelectedId}
           />
@@ -927,7 +979,13 @@ export default function StandeeScene() {
           maxPolarAngle={Math.PI / 2.1}
           touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
         />
-        <CameraRig topDown={topDown} controls={controls} focusCenter={focusCenter} source={source} />
+        <CameraRig
+          topDown={topDown}
+          controls={controls}
+          focusCenter={focusCenter}
+          focusRequest={focusRequest}
+          source={source}
+        />
       </Canvas>
       {initializationError !== null && <div className="absolute inset-x-0 top-16 z-10"><ErrorDetails error={initializationError} /></div>}
       {wallTextureError && wallTextureUrls.has(wallTextureError.url) && (
@@ -1013,7 +1071,28 @@ export default function StandeeScene() {
         </svg>
         <span className="hidden sm:inline">{topDown ? "Tilt" : "Top-down"}</span>
       </button>
-      {selectedToken && <TokenPanel token={selectedToken} role={role} onClose={() => setSelectedId(null)} />}
+      <label className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] z-10 flex items-center gap-2 rounded-lg bg-card/90 px-2.5 py-2 text-xs text-card-foreground shadow-md backdrop-blur">
+        <span>Grid</span>
+        <input
+          aria-label="Grid strength"
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={gridStrength}
+          onChange={(event) => setGridStrength(Number(event.target.value))}
+          className="w-20 accent-primary sm:w-24"
+        />
+        <span className="w-8 text-right tabular-nums">{gridStrength}%</span>
+      </label>
+      {selectedToken && (
+        <TokenPanel
+          token={selectedToken}
+          role={role}
+          onClose={() => setSelectedId(null)}
+          onFocus={() => focusToken(selectedToken)}
+        />
+      )}
       {!selectedToken && !activeRuler && !ruler && <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
         Drag to orbit · Pinch to zoom · Two fingers to pan
       </p>}

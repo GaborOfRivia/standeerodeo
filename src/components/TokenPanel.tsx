@@ -8,10 +8,12 @@ export default function TokenPanel({
   token,
   role,
   onClose,
+  onFocus,
 }: {
   token: Token;
   role: "GM" | "PLAYER" | undefined;
   onClose: () => void;
+  onFocus: () => void;
 }) {
   const [height, setHeight] = useState(String(token.height));
   const [busy, setBusy] = useState<BusyAction>(null);
@@ -60,7 +62,12 @@ export default function TokenPanel({
           <h2 className="font-semibold">{token.name}</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">{PORTRAIT_STATUS_LABELS[token.portraitStatus]}</p>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close token panel" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md hover:bg-accent">×</button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button type="button" onClick={onFocus} className={`${button} border border-input bg-background`}>
+            Focus view
+          </button>
+          <button type="button" onClick={onClose} aria-label="Close token panel" className="flex h-9 w-9 items-center justify-center rounded-md hover:bg-accent">×</button>
+        </div>
       </div>
 
       {!canEdit && <p className="mb-3 text-xs text-muted-foreground">Only the GM can edit tokens inside Owlbear Rodeo.</p>}

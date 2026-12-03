@@ -6,6 +6,8 @@ GMs can customize wall height, thickness, profile (solid, low, or palisade), and
 
 Temporary area rulers can be selected independently as Cone, Line, Square, Cylinder, Emanation, or Sphere. Drag on the map to set the size; measurements stay local to the 3D view and are not written to the Owlbear scene. Line rulers are 5 ft wide, and Cylinders default to 10 ft high with an adjustable height.
 
+The 3D view also has a per-user grid-strength slider, soft token contact shadows, and a Focus view action in the selected token panel.
+
 Outside Owlbear Rodeo, the app uses mock tokens for preview. Inside a room, it reads the live scene and grid through `@owlbear-rodeo/sdk`.
 
 This project was built with [Lovable](https://lovable.dev).
