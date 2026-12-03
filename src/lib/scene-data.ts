@@ -1,4 +1,5 @@
 import type { Image, Item, Path, PathCommand } from "@owlbear-rodeo/sdk";
+import { buildFogPathSegments } from "./wall-geometry";
 import OBR, { obrReady } from "./obr-sdk";
 
 export type PortraitStatus = "portrait" | "image" | "video" | "placeholder";
@@ -360,7 +361,14 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
     });
 
   const wallItems = items.filter((i): i is Path => i.type === "PATH" && i.layer === "FOG");
-  const walls: WallSegment[] = wallItems.flatMap((i) => extractWallSegments(i, dpi));
+  const walls: WallSegment[] = wallItems.flatMap((item) =>
+    buildFogPathSegments([item], dpi).map((segment) => ({
+      x1: segment.start[0],
+      z1: segment.start[1],
+      x2: segment.end[0],
+      z2: segment.end[1],
+    })),
+  );
 
   return { tokens, maps, walls, wallItemCount: wallItems.length, grid: computeSceneGrid(tokens, maps), source: "owlbear" };
 }
