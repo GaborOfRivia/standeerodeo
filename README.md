@@ -1,14 +1,10 @@
 # Standeerodeo
 
-Build a React + Vite + TypeScript app with react-three-fiber.
+An Owlbear Rodeo extension that renders scene tokens as 3D standees over the map, with height markers, fog-path walls, orbit controls, and a top-down view.
 
-Scene: a flat ground plane with a visible grid, camera tilted ~45° with orbit controls, and a "Tilt / Top-down" toggle button.
+GMs can customize wall height, thickness, profile (solid, low, or palisade), and texture using Owlbear's image picker. Global defaults are stored on the scene; individual FOG PATH walls can override them. The 3D view also supports wall cutaway and wall outlines.
 
-Show 5 mock tokens as upright paper-standee planes that always face the camera (rotate around the Y axis only). Each token has a height value; draw a thin vertical line from it down to the ground with a small shadow dot where it stands.
-
-Install @owlbear-rodeo/sdk. If OBR.isAvailable, read tokens from OBR.scene.items and the grid from OBR.scene.grid; otherwise use the mock data.
-
-Add public/manifest.json for an Owlbear Rodeo extension with a popover pointing to /index.html. Make sure the app can be embedded in an iframe.
+Outside Owlbear Rodeo, the app uses mock tokens for preview. Inside a room, it reads the live scene and grid through `@owlbear-rodeo/sdk`.
 
 This project was built with [Lovable](https://lovable.dev).
 
@@ -24,11 +20,11 @@ Continue developing this project in the [Lovable editor](https://lovable.dev/pro
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Prefer working locally? You need Node.js and Bun.
 
 ```sh
 git clone <this-repository-url>
 cd <repository-name>
-npm i
-npm run dev
+bun install
+bun run dev
 ```

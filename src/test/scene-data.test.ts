@@ -13,6 +13,7 @@ const obr = vi.hoisted(() => ({
 }));
 
 vi.mock("@owlbear-rodeo/sdk", () => ({
+  Command: { MOVE: 0, LINE: 1, QUAD: 2, CONIC: 3, CUBIC: 4, CLOSE: 5 },
   default: {
     get isAvailable() {
       return obr.isAvailable;
@@ -96,6 +97,35 @@ afterEach(() => {
 });
 
 describe("scene-data", () => {
+  it("keeps wall names and per-path appearance overrides when building the scene", () => {
+    const wall = {
+      id: "wall-1",
+      type: "PATH",
+      name: "Stone arch",
+      visible: true,
+      layer: "FOG",
+      commands: [[0, 0, 0], [1, 150, 0]],
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      scale: { x: 1, y: 1 },
+      metadata: {
+        "standee/wall-appearance": { profile: "palisade", heightFt: 6 },
+      },
+    } as unknown as Item;
+
+    expect(buildSceneFromItems([wall], 150).walls).toEqual([
+      {
+        id: "wall-1",
+        name: "Stone arch",
+        x1: 0,
+        z1: 0,
+        x2: 1,
+        z2: 0,
+        overrides: { profile: "palisade", heightFt: 6 },
+      },
+    ]);
+  });
+
   it("converts CHARACTER, MOUNT, and PROP IMAGE items and ignores other layers/types", () => {
     const items: Item[] = [
       makeImageItem({

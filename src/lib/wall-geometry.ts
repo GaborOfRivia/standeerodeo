@@ -2,6 +2,7 @@ import { Command, type Item, type Path } from "@owlbear-rodeo/sdk";
 
 export type WallSegment = {
   id: string;
+  name: string;
   start: [number, number];
   end: [number, number];
 };
@@ -217,7 +218,7 @@ function appendContourSegments(
       if (isDoor) continue;
       const start = transformPathPoint(interpolate(a, b, t0), item, dpi);
       const end = transformPathPoint(interpolate(a, b, t1), item, dpi);
-      output.push({ id: item.id, start, end });
+      output.push({ id: item.id, name: item.name || "Wall", start, end });
     }
 
     travelled = segmentEnd;

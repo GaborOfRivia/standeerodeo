@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Grid, OrbitControls, Text, Line } from "@react-three/drei";
 import * as THREE from "three";
@@ -7,6 +7,7 @@ import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
 import { Button } from "@/components/ui/button";
 import TokenPanel from "@/components/TokenPanel";
+import WallCustomizationPanel from "@/components/WallCustomizationPanel";
 import { removeMapDiagnostic, setMapDiagnostic } from "@/components/map-diagnostics";
 import {
   FEET_PER_CELL,
@@ -21,6 +22,14 @@ import {
 } from "@/lib/scene-data";
 import { loadSceneTexture } from "@/lib/texture-loader";
 import { cutawayBlend, smoothCutaway, WALL_CUTAWAY } from "@/lib/wall-cutaway";
+import OBR, { obrReady } from "@/lib/obr-sdk";
+import {
+  DEFAULT_WALL_APPEARANCE,
+  WALL_DEFAULTS_KEY,
+  parseWallAppearance,
+  resolveWallAppearance,
+  type WallAppearance,
+} from "@/lib/wall-customization";
 
 const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
@@ -333,14 +342,47 @@ function CameraRig({
   return null;
 }
 
-const WALL_THICKNESS = 0.1;
-
-function WallsMesh({ walls, heightFt, cutaway, controls }: {
+function WallMesh({ walls, appearance, cutaway, controls, onTextureError }: {
   walls: WallSegment[];
-  heightFt: number;
+  appearance: WallAppearance;
   cutaway: boolean;
   controls: React.RefObject<OrbitImpl | null>;
+  onTextureError: (url: string, reason: string) => void;
 }) {
+  const [loadedTexture, setLoadedTexture] = useState<{ url: string; texture: THREE.Texture } | null>(null);
+  const texture = loadedTexture?.url === appearance.textureUrl ? loadedTexture.texture : null;
+  const profileHeightRatio = appearance.profile === "low" ? 0.5 : 1;
+  const actualHeightFt = appearance.heightFt * profileHeightRatio;
+
+  useEffect(() => {
+    if (!appearance.textureUrl) {
+      setLoadedTexture(null);
+      return;
+    }
+
+    let active = true;
+    let ownedTexture: THREE.Texture | null = null;
+    const cancel = loadSceneTexture(
+      appearance.textureUrl,
+      (result) => {
+        if (!active) {
+          result.texture.dispose();
+          return;
+        }
+        ownedTexture = result.texture;
+        setLoadedTexture({ url: appearance.textureUrl, texture: result.texture });
+      },
+      (reason) => {
+        if (active) onTextureError(appearance.textureUrl, reason);
+      },
+    );
+    return () => {
+      active = false;
+      cancel();
+      ownedTexture?.dispose();
+    };
+  }, [appearance.textureUrl, onTextureError]);
+
   const uniforms = useMemo(() => ({
     cutawayTarget: { value: new THREE.Vector2() },
     cutawayDirection: { value: new THREE.Vector2() },
@@ -348,7 +390,7 @@ function WallsMesh({ walls, heightFt, cutaway, controls }: {
     cutawayHeightRatio: { value: 1 },
   }), []);
   const material = useMemo(() => {
-    const mat = new THREE.MeshStandardMaterial({ color: "#8f7e6a", roughness: 0.85 });
+    const mat = new THREE.MeshStandardMaterial({ color: texture ? "#ffffff" : "#8f7e6a", map: texture, roughness: 0.85 });
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
       shader.vertexShader = shader.vertexShader.replace("#include <common>", `
@@ -370,7 +412,7 @@ function WallsMesh({ walls, heightFt, cutaway, controls }: {
     };
     mat.customProgramCacheKey = () => "wall-cutaway-v1";
     return mat;
-  }, [uniforms]);
+  }, [uniforms, texture]);
   useEffect(() => () => material.dispose(), [material]);
 
   useFrame(({ camera }, delta) => {
@@ -390,41 +432,103 @@ function WallsMesh({ walls, heightFt, cutaway, controls }: {
       WALL_CUTAWAY.horizontalStart, WALL_CUTAWAY.horizontalFull, horizontal / Math.max(distance, 0.0001),
     ) : 0;
     uniforms.cutawayAmount.value += (amount - uniforms.cutawayAmount.value) * blend;
-    uniforms.cutawayHeightRatio.value = heightFt > 0 ? Math.min(heightFt, WALL_CUTAWAY.heightFt) / heightFt : 1;
+    uniforms.cutawayHeightRatio.value = actualHeightFt > 0
+      ? Math.min(actualHeightFt, WALL_CUTAWAY.heightFt) / actualHeightFt
+      : 1;
   });
 
   const geometry = useMemo(() => {
-    const boxes: THREE.BufferGeometry[] = [];
+    const segments: THREE.BufferGeometry[] = [];
     for (const seg of walls) {
       const dx = seg.x2 - seg.x1;
       const dz = seg.z2 - seg.z1;
       const len = Math.hypot(dx, dz);
       if (len < 1e-4) continue;
-      const box = new THREE.BoxGeometry(len, 1, WALL_THICKNESS);
-      box.translate(0, 0.5, 0);
-      box.rotateY(-Math.atan2(dz, dx));
-      box.translate((seg.x1 + seg.x2) / 2, 0, (seg.z1 + seg.z2) / 2);
-      const midpoints = new Float32Array(box.getAttribute("position").count * 2);
+      const shape = new THREE.Shape();
+      const halfLength = len / 2;
+      const top = appearance.profile === "low" ? 0.5 : 1;
+      shape.moveTo(-halfLength, 0);
+      shape.lineTo(halfLength, 0);
+      if (appearance.profile === "palisade") {
+        shape.lineTo(halfLength, 0.65);
+        let x = halfLength;
+        while (x > -halfLength) {
+          const toothLength = Math.min(0.6, x + halfLength);
+          shape.lineTo(x - toothLength / 2, 1);
+          shape.lineTo(x - toothLength, 0.65);
+          x -= toothLength;
+        }
+      } else {
+        shape.lineTo(halfLength, top);
+        shape.lineTo(-halfLength, top);
+      }
+      shape.lineTo(-halfLength, 0);
+      shape.closePath();
+
+      const segmentGeometry = new THREE.ExtrudeGeometry(shape, {
+        depth: appearance.thickness,
+        bevelEnabled: false,
+        steps: 1,
+      });
+      segmentGeometry.translate(0, 0, -appearance.thickness / 2);
+      segmentGeometry.rotateY(-Math.atan2(dz, dx));
+      segmentGeometry.translate((seg.x1 + seg.x2) / 2, 0, (seg.z1 + seg.z2) / 2);
+      const midpoints = new Float32Array(segmentGeometry.getAttribute("position").count * 2);
       for (let i = 0; i < midpoints.length; i += 2) {
         midpoints[i] = (seg.x1 + seg.x2) / 2;
         midpoints[i + 1] = (seg.z1 + seg.z2) / 2;
       }
-      box.setAttribute("segmentMidpoint", new THREE.BufferAttribute(midpoints, 2));
-      boxes.push(box);
+      segmentGeometry.setAttribute("segmentMidpoint", new THREE.BufferAttribute(midpoints, 2));
+      segments.push(segmentGeometry);
     }
-    if (boxes.length === 0) return null;
-    const merged = mergeGeometries(boxes, false);
-    for (const b of boxes) b.dispose();
+    if (segments.length === 0) return null;
+    const merged = mergeGeometries(segments, false);
+    for (const segment of segments) segment.dispose();
     return merged;
-  }, [walls]);
+  }, [walls, appearance.profile, appearance.thickness]);
 
   useEffect(() => () => geometry?.dispose(), [geometry]);
 
-  const heightCells = heightFt / FEET_PER_CELL;
+  const heightCells = appearance.heightFt / FEET_PER_CELL;
   if (!geometry || heightCells <= 0) return null;
 
   return (
     <mesh geometry={geometry} material={material} scale={[1, heightCells, 1]} renderOrder={5} />
+  );
+}
+
+function WallsMesh({ walls, defaults, cutaway, controls, onTextureError }: {
+  walls: WallSegment[];
+  defaults: WallAppearance;
+  cutaway: boolean;
+  controls: React.RefObject<OrbitImpl | null>;
+  onTextureError: (url: string, reason: string) => void;
+}) {
+  const groups = useMemo(() => {
+    const grouped = new Map<string, { appearance: WallAppearance; walls: WallSegment[] }>();
+    for (const wall of walls) {
+      const appearance = resolveWallAppearance(defaults, wall.overrides);
+      const key = JSON.stringify(appearance);
+      const group = grouped.get(key) ?? { appearance, walls: [] };
+      group.walls.push(wall);
+      grouped.set(key, group);
+    }
+    return [...grouped.entries()];
+  }, [walls, defaults]);
+
+  return (
+    <>
+      {groups.map(([key, group]) => (
+        <WallMesh
+          key={key}
+          walls={group.walls}
+          appearance={group.appearance}
+          cutaway={cutaway}
+          controls={controls}
+          onTextureError={onTextureError}
+        />
+      ))}
+    </>
   );
 }
 
@@ -467,12 +571,14 @@ export default function StandeeScene() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showWalls, setShowWalls] = useState(true);
   const [cutaway, setCutaway] = useState<boolean>(WALL_CUTAWAY.defaultEnabled);
-  const [wallHeightFt, setWallHeightFt] = useState(10);
+  const [wallAppearance, setWallAppearance] = useState<WallAppearance>(DEFAULT_WALL_APPEARANCE);
+  const [showWallSettings, setShowWallSettings] = useState(false);
   const [showWallOutline, setShowWallOutline] = useState(false);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
   const [initializationError, setInitializationError] = useState<unknown>(null);
+  const [wallTextureError, setWallTextureError] = useState<{ url: string; reason: string } | null>(null);
   const controls = useRef<OrbitImpl | null>(null);
 
   useEffect(() => {
@@ -500,6 +606,37 @@ export default function StandeeScene() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    if (!OBR.isAvailable) return;
+    let active = true;
+    let stopMetadata = () => {};
+    let stopReady = () => {};
+    void obrReady().then(() => {
+      if (!active) return;
+      const refreshDefaults = () => {
+        void OBR.scene.getMetadata().then((metadata) => {
+          if (active) setWallAppearance(parseWallAppearance(metadata[WALL_DEFAULTS_KEY]));
+        }).catch((error: unknown) => {
+          if (active) setInitializationError(error);
+        });
+      };
+      stopMetadata = OBR.scene.onMetadataChange((metadata) => {
+        if (active) setWallAppearance(parseWallAppearance(metadata[WALL_DEFAULTS_KEY]));
+      });
+      stopReady = OBR.scene.onReadyChange((ready) => {
+        if (active && ready) refreshDefaults();
+      });
+      refreshDefaults();
+    }).catch((error: unknown) => {
+      if (active) setInitializationError(error);
+    });
+    return () => {
+      active = false;
+      stopMetadata();
+      stopReady();
+    };
+  }, []);
+
   const gridCenterX = grid.centerX ?? 0;
   const gridCenterZ = grid.centerZ ?? 0;
   const focusCenter = useMemo<[number, number, number]>(
@@ -510,6 +647,20 @@ export default function StandeeScene() {
   const shadowY = 0.008 + maps.length * 0.001;
   const isGm = role === "GM";
   const selectedToken = tokens.find((token) => token.id === selectedId);
+  const wallPaths = useMemo(() => {
+    const paths = new Map<string, { id: string; name: string; overrides: WallSegment["overrides"] }>();
+    for (const wall of walls) {
+      if (!paths.has(wall.id)) paths.set(wall.id, { id: wall.id, name: wall.name, overrides: wall.overrides });
+    }
+    return [...paths.values()];
+  }, [walls]);
+  const wallTextureUrls = useMemo(() => new Set([
+    wallAppearance.textureUrl,
+    ...walls.map((wall) => resolveWallAppearance(wallAppearance, wall.overrides).textureUrl),
+  ].filter(Boolean)), [wallAppearance, walls]);
+  const handleWallTextureError = useCallback((url: string, reason: string) => {
+    setWallTextureError({ url, reason });
+  }, []);
   const chipLabel = source === "owlbear"
     ? `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
     : `Demo tokens — ${initializationError !== null ? "Owlbear initialization failed" : demoReason}`;
@@ -534,7 +685,15 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
-        {isGm && showWalls && <WallsMesh walls={walls} heightFt={wallHeightFt} cutaway={cutaway} controls={controls} />}
+        {isGm && showWalls && (
+          <WallsMesh
+            walls={walls}
+            defaults={wallAppearance}
+            cutaway={cutaway}
+            controls={controls}
+            onTextureError={handleWallTextureError}
+          />
+        )}
         {isGm && showWallOutline && <WallOutline walls={walls} y={gridY + 0.002} />}
         {tokens.map((t) => <Standee key={t.id} token={t} shadowY={shadowY} onSelect={setSelectedId} />)}
         <OrbitControls
@@ -554,6 +713,11 @@ export default function StandeeScene() {
         <CameraRig topDown={topDown} controls={controls} focusCenter={focusCenter} source={source} />
       </Canvas>
       {initializationError !== null && <div className="absolute inset-x-0 top-16 z-10"><ErrorDetails error={initializationError} /></div>}
+      {wallTextureError && wallTextureUrls.has(wallTextureError.url) && (
+        <div role="alert" className="absolute inset-x-3 bottom-14 z-10 rounded-md border border-destructive/40 bg-card/95 p-2 text-xs text-destructive sm:left-auto sm:right-3 sm:max-w-sm">
+          Wall texture failed to load: {wallTextureError.reason}
+        </div>
+      )}
       <span className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-card/80 px-2 py-1 text-xs text-muted-foreground">
         {chipLabel}
       </span>
@@ -577,20 +741,16 @@ export default function StandeeScene() {
           >
             Cutaway
           </Button>
-          <label className="flex items-center gap-1.5 text-foreground">
-            <span>Height</span>
-            <input
-              type="range"
-              aria-label="Wall height"
-              min={0}
-              max={10}
-              step={0.5}
-              value={wallHeightFt}
-              onChange={(e) => setWallHeightFt(Number(e.target.value))}
-              className="w-20 accent-primary"
-            />
-            <span className="w-9 text-right tabular-nums text-muted-foreground">{wallHeightFt} ft</span>
-          </label>
+          <Button
+            type="button"
+            size="sm"
+            variant={showWallSettings ? "default" : "secondary"}
+            aria-expanded={showWallSettings}
+            onClick={() => setShowWallSettings((value) => !value)}
+            className="h-auto rounded px-2 py-1"
+          >
+            Wall settings
+          </Button>
           <button
             type="button"
             aria-pressed={showWallOutline}
@@ -600,6 +760,13 @@ export default function StandeeScene() {
             Wall outline
           </button>
         </div>
+      )}
+      {isGm && showWallSettings && (
+        <WallCustomizationPanel
+          defaults={wallAppearance}
+          paths={wallPaths}
+          onClose={() => setShowWallSettings(false)}
+        />
       )}
       <button
         type="button"

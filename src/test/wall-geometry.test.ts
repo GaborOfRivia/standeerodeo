@@ -36,11 +36,11 @@ describe("buildFogPathSegments", () => {
     const segments = buildFogPathSegments([item], 150);
 
     expect(segments).toHaveLength(1);
-    expect(segments[0]).toEqual({
-      id: "fog-path-1",
-      start: [1, 2],
-      end: [1, 4],
-    });
+    expect(segments[0]).toMatchObject({ id: "fog-path-1", name: "Fog wall" });
+    expect(segments[0]?.start[0]).toBeCloseTo(1);
+    expect(segments[0]?.start[1]).toBeCloseTo(2);
+    expect(segments[0]?.end[0]).toBeCloseTo(1);
+    expect(segments[0]?.end[1]).toBeCloseTo(4);
   });
 
   it("closes subpaths and approximates quadratic, conic, and cubic curves", () => {

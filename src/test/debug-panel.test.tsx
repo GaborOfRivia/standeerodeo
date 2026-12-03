@@ -16,6 +16,7 @@ const obr = vi.hoisted(() => ({
 }));
 
 vi.mock("@owlbear-rodeo/sdk", () => ({
+  Command: { MOVE: 0, LINE: 1, QUAD: 2, CONIC: 3, CUBIC: 4, CLOSE: 5 },
   default: {
     get isAvailable() {
       return obr.isAvailable;

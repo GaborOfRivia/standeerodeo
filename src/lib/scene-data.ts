@@ -1,6 +1,7 @@
 import type { Image, Item, Path, PathCommand } from "@owlbear-rodeo/sdk";
 import { buildFogPathSegments } from "./wall-geometry";
 import OBR, { obrReady } from "./obr-sdk";
+import { WALL_APPEARANCE_KEY, parseWallAppearanceOverrides, type WallAppearanceOverrides } from "./wall-customization";
 
 export type PortraitStatus = "portrait" | "image" | "video" | "placeholder";
 export type Token = {
@@ -30,7 +31,15 @@ export type MapFloor = {
   scaleY: number;
   rotationDeg: number;
 };
-export type WallSegment = { x1: number; z1: number; x2: number; z2: number };
+export type WallSegment = {
+  id: string;
+  name: string;
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  overrides: WallAppearanceOverrides;
+};
 export type GridInfo = { size: number; divisions: number; centerX?: number; centerZ?: number };
 export type SceneData = {
   tokens: Token[];
@@ -113,7 +122,15 @@ export function extractWallSegments(item: Path, rawDpi: number): WallSegment[] {
     const dx = p2.x - p1.x;
     const dz = p2.z - p1.z;
     if (dx * dx + dz * dz >= 1e-8) {
-      segments.push({ x1: p1.x, z1: p1.z, x2: p2.x, z2: p2.z });
+      segments.push({
+        id: item.id,
+        name: item.name || "Wall",
+        x1: p1.x,
+        z1: p1.z,
+        x2: p2.x,
+        z2: p2.z,
+        overrides: parseWallAppearanceOverrides(item.metadata?.[WALL_APPEARANCE_KEY]),
+      });
     }
   };
 
@@ -363,10 +380,13 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
   const wallItems = items.filter((i): i is Path => i.type === "PATH" && i.layer === "FOG");
   const walls: WallSegment[] = wallItems.flatMap((item) =>
     buildFogPathSegments([item], dpi).map((segment) => ({
+      id: segment.id,
+      name: segment.name,
       x1: segment.start[0],
       z1: segment.start[1],
       x2: segment.end[0],
       z2: segment.end[1],
+      overrides: parseWallAppearanceOverrides(item.metadata?.[WALL_APPEARANCE_KEY]),
     })),
   );
 
