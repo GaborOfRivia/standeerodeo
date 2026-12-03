@@ -3,8 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import DebugPanel from "@/components/DebugPanel";
 import { loadDebugData } from "@/lib/obr-debug";
+import { DOORS_METADATA_KEY } from "@/lib/scene-data";
 import { getTextureStatus, loadSceneTexture } from "@/lib/texture-loader";
-import type { Image, Item } from "@owlbear-rodeo/sdk";
+import type { Image, Item, Path } from "@owlbear-rodeo/sdk";
 
 const obr = vi.hoisted(() => ({
   isAvailable: true,
@@ -80,6 +81,30 @@ function makeItem(overrides: Partial<Image>): Image {
     },
     textItemType: "LABEL",
     ...overrides,
+  };
+}
+
+function makePathItem(overrides: Partial<Path> & { id: string }): Path {
+  const { id, ...rest } = overrides;
+  return {
+    id,
+    type: "PATH",
+    name: "Fog wall",
+    visible: true,
+    locked: false,
+    createdUserId: "u1",
+    zIndex: 0,
+    lastModified: "",
+    lastModifiedUserId: "u1",
+    position: { x: 0, y: 0 },
+    rotation: 0,
+    scale: { x: 1, y: 1 },
+    metadata: {},
+    layer: "FOG",
+    commands: [],
+    style: { fillColor: "#000", fillOpacity: 1, strokeColor: "#000", strokeOpacity: 1, strokeWidth: 1, strokeDash: [] },
+    fillRule: "NONZERO",
+    ...rest,
   };
 }
 
@@ -160,5 +185,40 @@ describe("DebugPanel & texture fallback", () => {
     const status = getTextureStatus("https://example.com/huge-map.png");
     expect(status.state).toBe("ok");
     expect(status.steps.downscaled.state).toBe("fallback");
+  });
+
+  it("shows pretty-printed doors, commands and position for the first three FOG PATH items with the doors key", async () => {
+    const doors = [{ id: "door-a", position: { x: 10, y: 20 }, rotation: 90, width: 2, state: "OPEN" }];
+    obr.items = [
+      makePathItem({
+        id: "fog-1",
+        commands: [[0, 0, 0], [1, 100, 0]] as unknown as Path["commands"],
+        metadata: { [DOORS_METADATA_KEY]: doors, "rodeo.owlbear.forecast-item": { id: "f1", type: "IMAGE" } },
+      }),
+      makePathItem({ id: "fog-2", position: { x: 300, y: 450 }, commands: [[0, 5, 5]] as unknown as Path["commands"], metadata: { [DOORS_METADATA_KEY]: [] } }),
+      makePathItem({ id: "fog-3", metadata: { [DOORS_METADATA_KEY]: null } }),
+      makePathItem({ id: "fog-4", metadata: { [DOORS_METADATA_KEY]: [] } }),
+      makeItem({ id: "img-1", layer: "FOG", metadata: { [DOORS_METADATA_KEY]: [] } }),
+    ];
+
+    render(<DebugPanel />);
+
+    expect(await screen.findByText("Fog door details (3)")).toBeInTheDocument();
+    expect(screen.getByText(/items with "rodeo\.owlbear\.dynamic-fog\/doors": 5/)).toBeInTheDocument();
+    expect(screen.getByText(/FOG PATH items with the key: 4/)).toBeInTheDocument();
+
+    const heading = screen.getByText("Fog door details (3)");
+    const section = heading.nextElementSibling as HTMLElement;
+    expect(section).toBeTruthy();
+    expect(section.querySelectorAll("li")).toHaveLength(3);
+
+    const pres = () => Array.from(section.querySelectorAll("pre")).map((p) => p.textContent ?? "");
+    const doorsBlock = pres().find((t) => t.includes("door-a"));
+    expect(doorsBlock).toBeDefined();
+    expect(doorsBlock).toContain('"state": "OPEN"');
+    expect(doorsBlock).toContain("\n");
+    expect(pres().some((t) => t.includes('"x": 300'))).toBe(true);
+    expect(pres().some((t) => t.includes('"id": "f1"'))).toBe(true);
+    expect(section.textContent).not.toContain("fog-4");
   });
 });

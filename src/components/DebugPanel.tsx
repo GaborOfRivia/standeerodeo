@@ -32,6 +32,16 @@ function stepBadgeClass(status: DebugStepStatus): string {
   }
 }
 
+function JsonBlock({ label, value }: { label: string; value: unknown }) {
+  const text = value === undefined ? "—" : JSON.stringify(value, null, 2);
+  return (
+    <div className="mt-1">
+      <div className="text-muted-foreground">{label}:</div>
+      <pre className="whitespace-pre-wrap break-all select-text">{text}</pre>
+    </div>
+  );
+}
+
 export default function DebugPanel() {
   const [data, setData] = useState<DebugData | null>(null);
   const [steps, setSteps] = useState<DebugTimelineStep[]>(createInitialDebugSteps);
@@ -255,6 +265,31 @@ export default function DebugPanel() {
                 ))}
               </ul>
             )}
+          </div>
+
+          <h2 className="mb-2 font-semibold">Fog door details ({data.fogDoorSamples.length})</h2>
+          <div className="mb-6 space-y-3">
+            <div className="rounded-md border border-border bg-card p-2 font-mono text-xs select-text">
+              <div>items with &quot;rodeo.owlbear.dynamic-fog/doors&quot;: {data.doorKeyItemCount}</div>
+              <div>FOG PATH items with the key: {data.fogDoorItemCount}</div>
+            </div>
+            {data.fogDoorSamples.length === 0 ? (
+              <p className="text-muted-foreground">No FOG PATH items with metadata &quot;rodeo.owlbear.dynamic-fog/doors&quot;.</p>
+            ) : (
+              <ul className="space-y-3">
+                {data.fogDoorSamples.map((d) => (
+                  <li key={d.id} className="rounded-md border border-border bg-card p-2 font-mono text-xs break-all select-text">
+                    <div>id: {d.id} · name: {d.name} · zIndex: {d.zIndex}</div>
+                    <JsonBlock label="rodeo.owlbear.dynamic-fog/doors" value={d.doors} />
+                    <JsonBlock label="commands" value={d.commands} />
+                    <JsonBlock label="position (px)" value={d.position} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="rounded-md border border-border bg-card p-2 font-mono text-xs break-all select-text">
+              <JsonBlock label={`rodeo.owlbear.forecast-item (${data.forecastSample?.id ?? "no item"})`} value={data.forecastSample?.value} />
+            </div>
           </div>
 
           <h2 className="mb-2 font-semibold">Walls and fog items ({data.relevant.length})</h2>

@@ -1,5 +1,5 @@
 // Read-only Owlbear inspection: only get* calls, never add/update/delete.
-import type { Image, Item } from "@owlbear-rodeo/sdk";
+import type { Image, Item, Path } from "@owlbear-rodeo/sdk";
 import OBR, { obrReady } from "./obr-sdk";
 import {
   buildSceneFromItems,
@@ -63,6 +63,19 @@ export type DebugDoorSample = {
   value: unknown;
 };
 
+export const FORECAST_ITEM_METADATA_KEY = "rodeo.owlbear.forecast-item";
+
+export type DebugFogDoorItem = {
+  id: string;
+  name: string;
+  zIndex: number;
+  doors: unknown;
+  commands: unknown[];
+  position: { x: number; y: number };
+  hasForecast: boolean;
+  forecast: unknown;
+};
+
 export type DebugData =
   | { available: false }
   | {
@@ -79,6 +92,10 @@ export type DebugData =
       wallItemCount: number;
       wallSegmentCount: number;
       doorSamples: DebugDoorSample[];
+      doorKeyItemCount: number;
+      fogDoorItemCount: number;
+      fogDoorSamples: DebugFogDoorItem[];
+      forecastSample: { id: string; value: unknown } | null;
       steps: DebugTimelineStep[];
     };
 
@@ -236,6 +253,26 @@ export async function loadDebugData(options?: {
       }
     }
 
+    const hasDoorsKey = (i: Item) => DOORS_METADATA_KEY in (i.metadata ?? {});
+    const doorKeyItems = items.filter(hasDoorsKey);
+    const fogDoorItems = doorKeyItems.filter((i): i is Path => i.type === "PATH" && i.layer === "FOG");
+    const fogDoorSamples: DebugFogDoorItem[] = fogDoorItems.slice(0, 3).map((i) => {
+      const meta = i.metadata ?? {};
+      const hasForecast = FORECAST_ITEM_METADATA_KEY in meta;
+      return {
+        id: i.id,
+        name: i.name || i.id,
+        zIndex: i.zIndex,
+        doors: meta[DOORS_METADATA_KEY],
+        commands: Array.isArray(i.commands) ? i.commands : [],
+        position: { x: i.position?.x ?? 0, y: i.position?.y ?? 0 },
+        hasForecast,
+        forecast: hasForecast ? meta[FORECAST_ITEM_METADATA_KEY] : undefined,
+      };
+    });
+    const forecastSource = fogDoorSamples.find((s) => s.hasForecast) ?? fogDoorSamples[0];
+    const forecastSample = forecastSource ? { id: forecastSource.id, value: forecastSource.forecast } : null;
+
     return {
       available: true,
       role,
@@ -250,6 +287,10 @@ export async function loadDebugData(options?: {
       wallItemCount: scene.wallItemCount,
       wallSegmentCount: scene.walls.length,
       doorSamples,
+      doorKeyItemCount: doorKeyItems.length,
+      fogDoorItemCount: fogDoorItems.length,
+      fogDoorSamples,
+      forecastSample,
       steps: steps.map((s) => ({ ...s })),
     };
   };
