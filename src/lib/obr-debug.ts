@@ -6,11 +6,63 @@ import {
   DOORS_METADATA_KEY,
   getTokenArt,
   getTokenLabel,
-  waitForSceneReady,
   type PortraitStatus,
 } from "./scene-data";
 
-export const DEBUG_TIMEOUT_MS = 10_000;
+export const DEBUG_TIMEOUT_MS = 30_000;
+
+export class SceneReadyTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Waiting for the scene… (timed out after ${timeoutMs / 1000}s)`);
+    this.name = "SceneReadyTimeoutError";
+  }
+}
+
+async function waitForDebugSceneReady(timeoutMs: number): Promise<void> {
+  await obrReady();
+
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    let stop = () => {};
+    let unsubscribe: (() => void) | undefined;
+    let readyFromEvent = false;
+
+    const finish = (error?: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      stop();
+      if (error !== undefined) reject(error);
+      else resolve();
+    };
+
+    const timer = setTimeout(() => {
+      stop();
+      if (settled) return;
+      settled = true;
+      reject(new SceneReadyTimeoutError(timeoutMs));
+    }, timeoutMs);
+
+    if (typeof OBR.scene.onReadyChange === "function") {
+      unsubscribe = OBR.scene.onReadyChange((ready) => {
+        if (!ready) return;
+        if (!unsubscribe) {
+          readyFromEvent = true;
+          return;
+        }
+        finish();
+      });
+      stop = unsubscribe;
+      if (readyFromEvent) finish();
+    }
+
+    // Subscribe before checking: this closes the gap where readiness changes
+    // between the state check and event registration.
+    void OBR.scene.isReady().then((ready) => {
+      if (ready) finish();
+    }).catch((error: unknown) => finish(error));
+  });
+}
 
 export type DebugStepId =
   | "scene_ready"
@@ -126,26 +178,18 @@ export async function loadDebugData(options?: {
     options?.onProgress?.(steps.map((s) => ({ ...s })));
   };
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const active = steps.find((s) => s.status === "running");
-      const activeLabel = active?.label ?? "Owlbear debug load";
-      if (active) updateStep(active.id, "failed", `Timed out after ${timeoutMs / 1000}s`);
-      reject(new Error(`Timed out after ${timeoutMs / 1000}s at step "${activeLabel}"`));
-    }, timeoutMs);
-  });
-
   const run = async (): Promise<DebugData> => {
     if (!OBR.isAvailable) return { available: false };
 
     updateStep("scene_ready", "running");
     try {
-      await obrReady();
-      const ready = await waitForSceneReady();
-      if (!ready) throw new Error("Owlbear scene is not ready");
+      await waitForDebugSceneReady(timeoutMs);
       updateStep("scene_ready", "ok");
     } catch (error) {
+      if (error instanceof SceneReadyTimeoutError) {
+        updateStep("scene_ready", "running", "Waiting for the scene…");
+        throw error;
+      }
       const msg = error instanceof Error ? error.message : String(error);
       updateStep("scene_ready", "failed", msg);
       throw new Error(`Owlbear initialization failed: ${msg}`, { cause: error });
@@ -295,9 +339,5 @@ export async function loadDebugData(options?: {
     };
   };
 
-  try {
-    return await Promise.race([run(), timeoutPromise]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
+  return run();
 }
