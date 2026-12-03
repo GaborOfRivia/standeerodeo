@@ -3,10 +3,12 @@ import { getMapDiagnostics, subscribeMapDiagnostics } from "@/components/map-dia
 import {
   createInitialDebugSteps,
   loadDebugData,
+  SceneReadyTimeoutError,
   type DebugData,
   type DebugStepStatus,
   type DebugTimelineStep,
 } from "@/lib/obr-debug";
+import OBR, { obrReady } from "@/lib/obr-sdk";
 import { PORTRAIT_STATUS_LABELS } from "@/lib/scene-data";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
 import {
@@ -58,6 +60,7 @@ export default function DebugPanel() {
     const reqId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
+    setData(null);
     setSteps(createInitialDebugSteps());
 
     loadDebugData({
@@ -72,6 +75,15 @@ export default function DebugPanel() {
       })
       .catch((e: unknown) => {
         if (requestIdRef.current !== reqId) return;
+        if (e instanceof SceneReadyTimeoutError) {
+          setError(null);
+          setSteps((current) => current.map((step) =>
+            step.id === "scene_ready"
+              ? { ...step, status: "running", detail: "Waiting for the scene…" }
+              : step,
+          ));
+          return;
+        }
         setError(e);
       })
       .finally(() => {
@@ -80,6 +92,30 @@ export default function DebugPanel() {
   }, []);
 
   useEffect(refresh, [refresh]);
+
+  // Keep the debug snapshot in sync when Owlbear signals a newly ready scene.
+  // This effect is recreated whenever the Debug tab is reopened.
+  useEffect(() => {
+    let active = true;
+    let stop: (() => void) | undefined;
+
+    void (async () => {
+      try {
+        await obrReady();
+        if (!active || typeof OBR.scene.onReadyChange !== "function") return;
+        stop = OBR.scene.onReadyChange((ready) => {
+          if (active && ready) refresh();
+        });
+      } catch {
+        // The initial load reports SDK initialization errors in the timeline.
+      }
+    })();
+
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [refresh]);
 
   // If the Debug tab is opened directly or refreshed before StandeeScene fetched a URL, probe it once.
   useEffect(() => {
@@ -162,6 +198,9 @@ export default function DebugPanel() {
   };
 
   const btn = "h-9 rounded-md px-3 text-sm font-medium disabled:opacity-50";
+  const waitingForScene = steps.some((step) =>
+    step.id === "scene_ready" && step.status === "running" && step.detail === "Waiting for the scene…",
+  );
   return (
     <div className="h-full overflow-auto bg-background p-4 pt-16 text-sm text-foreground select-text">
       <div className="mb-4 flex flex-wrap gap-2">
@@ -173,6 +212,14 @@ export default function DebugPanel() {
         </button>
         {copied && <span className="self-center text-muted-foreground" role="status">{copied}</span>}
       </div>
+      {waitingForScene && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-border bg-card px-3 py-2" role="status">
+          <span>Waiting for the scene…</span>
+          <button type="button" onClick={refresh} className={`${btn} bg-primary text-primary-foreground`}>
+            Retry
+          </button>
+        </div>
+      )}
       <section className="mb-6">
         <h2 className="mb-2 font-semibold">Loading timeline</h2>
         <ol className="space-y-1 font-mono text-xs">
