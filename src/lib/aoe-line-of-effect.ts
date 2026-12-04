@@ -17,9 +17,7 @@ function originHeightFt(measurement: RulerMeasurement, tokens: readonly Token[])
     .filter(({ token, distance }) => distance <= tokenSize(token) / 2)
     .sort((a, b) => a.distance - b.distance);
   const source = candidates[0]?.token;
-  return source
-    ? Math.max(0, source.height) + (FEET_PER_CELL * tokenSize(source)) / 2
-    : 3;
+  return source && source.height > 0 ? source.height : 3;
 }
 
 /** Returns the ray parameter where a 2D ray crosses a wall segment. */
