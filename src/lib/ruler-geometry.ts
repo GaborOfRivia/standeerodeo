@@ -19,7 +19,7 @@ export type RulerLayout = {
 };
 
 const LINE_WIDTH_CELLS = 1;
-const CONE_HALF_ANGLE = Math.PI / 4;
+const CONE_HALF_ANGLE = Math.atan(0.5);
 const CIRCLE_STEPS = 48;
 
 function formatFeet(cells: number): string {
@@ -73,18 +73,17 @@ export function buildRulerLayout(measurement: RulerMeasurement): RulerLayout | n
       break;
     }
     case "cube":
-      footprint = [
-        [0, 0],
-        [dx, dz],
-        [dx + normalX * radiusCells, dz + normalZ * radiusCells],
-        [normalX * radiusCells, normalZ * radiusCells],
-      ];
+      {
+        const half = radiusCells / 2;
+        footprint = [
+          [-normalX * half, -normalZ * half],
+          [dx - normalX * half, dz - normalZ * half],
+          [dx + normalX * half, dz + normalZ * half],
+          [normalX * half, normalZ * half],
+        ];
+      }
       label = `Cube · ${formatFeet(radiusCells)} side`;
-      labelPosition = [
-        dx / 2 + (normalX * radiusCells) / 2,
-        heightCells + 0.2,
-        dz / 2 + (normalZ * radiusCells) / 2,
-      ];
+      labelPosition = [dx / 2, heightCells + 0.2, dz / 2];
       break;
     case "cylinder":
       label = `Cylinder · radius ${formatFeet(radiusCells)} · height ${formatFeet(heightCells)}`;

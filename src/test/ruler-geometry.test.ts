@@ -11,7 +11,7 @@ function measurement(shape: RulerMeasurement["shape"]): RulerMeasurement {
 }
 
 describe("buildRulerLayout", () => {
-  it("builds a 90-degree cone and a 5-foot wide line from the drag vector", () => {
+  it("builds a 53-degree cone and a 5-foot wide line from the drag vector", () => {
     const cone = buildRulerLayout(measurement("cone"));
     const line = buildRulerLayout(measurement("line"));
 
