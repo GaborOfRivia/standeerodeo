@@ -27,11 +27,16 @@ import OBR, { obrReady } from "@/lib/obr-sdk";
 import {
   DEFAULT_WALL_APPEARANCE,
   WALL_DEFAULTS_KEY,
+  PHYSICAL_WALL_HEIGHT_KEY,
+  DEFAULT_PHYSICAL_WALL_HEIGHT_FT,
+  parsePhysicalWallHeight,
   parseWallAppearance,
   resolveWallAppearance,
+  savePhysicalWallHeight,
   type WallAppearance,
 } from "@/lib/wall-customization";
 import { findAffectedTokens } from "@/lib/aoe-targets";
+import { getLineOfEffectStatuses } from "@/lib/aoe-line-of-effect";
 import { buildRulerLayout, type RulerMeasurement, type RulerShape } from "@/lib/ruler-geometry";
 import {
   buildVisibilityPolygons,
@@ -42,6 +47,26 @@ import {
 
 const STANDEE_H = 1.4;
 const CARD_ASPECT = 256 / 360;
+
+function useThrottledValue<T>(value: T, intervalMs: number): T {
+  const [throttled, setThrottled] = useState(value);
+  const lastUpdate = useRef(0);
+  useEffect(() => {
+    const now = Date.now();
+    const remaining = intervalMs - (now - lastUpdate.current);
+    if (remaining <= 0) {
+      lastUpdate.current = now;
+      setThrottled(value);
+      return;
+    }
+    const timeout = window.setTimeout(() => {
+      lastUpdate.current = Date.now();
+      setThrottled(value);
+    }, remaining);
+    return () => window.clearTimeout(timeout);
+  }, [value, intervalMs]);
+  return throttled;
+}
 
 type LoadedArt = { url: string; texture: THREE.Texture; aspect: number };
 type CameraFocusRequest = { sequence: number; target: [number, number, number] };
@@ -179,10 +204,12 @@ function Standee({
   contactShadow,
   interactive,
   affectedColor,
+  affectedLabel,
   onSelect,
 }: {
   token: Token;
   affectedColor?: string | undefined;
+  affectedLabel?: "cover" | "blocked" | undefined;
   shadowY: number;
   contactShadow: THREE.Texture | null;
   interactive: boolean;
@@ -220,6 +247,20 @@ function Standee({
           <ringGeometry args={[ringRadius * 0.82, ringRadius, 40]} />
           <meshBasicMaterial color={affectedColor} transparent opacity={0.9} depthWrite={false} toneMapped={false} />
         </mesh>
+      )}
+      {affectedLabel && (
+        <Text
+          rotation-x={-Math.PI / 2}
+          position={[0, shadowY + 0.015, -ringRadius - 0.16]}
+          fontSize={0.14}
+          color={affectedColor ?? "#6b7280"}
+          outlineWidth={0.015}
+          outlineColor="#ffffff"
+          anchorX="center"
+          anchorY="middle"
+        >
+          {affectedLabel}
+        </Text>
       )}
       {token.height > 0 && <Line points={[[0, shadowY, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
       <group ref={card} position-y={elevation + STANDEE_H / 2}>
@@ -893,6 +934,7 @@ export default function StandeeScene() {
   const [maps, setMaps] = useState<MapFloor[]>([]);
   const [walls, setWalls] = useState<WallSegment[]>([]);
   const [visionWalls, setVisionWalls] = useState<WallSegment[]>([]);
+  const [effectWalls, setEffectWalls] = useState<WallSegment[]>([]);
   const [grid, setGrid] = useState<GridInfo>(MOCK_GRID);
   const [source, setSource] = useState<"owlbear" | "mock">("mock");
   const [role, setRole] = useState<"GM" | "PLAYER">();
@@ -900,12 +942,14 @@ export default function StandeeScene() {
   const [showWalls, setShowWalls] = useState(true);
   const [cutaway, setCutaway] = useState<boolean>(WALL_CUTAWAY.defaultEnabled);
   const [wallAppearance, setWallAppearance] = useState<WallAppearance>(DEFAULT_WALL_APPEARANCE);
+  const [physicalWallHeightFt, setPhysicalWallHeightFt] = useState(DEFAULT_PHYSICAL_WALL_HEIGHT_FT);
   const [showWallSettings, setShowWallSettings] = useState(false);
   const [showWallOutline, setShowWallOutline] = useState(false);
   const [activeRuler, setActiveRuler] = useState<RulerShape | null>(null);
   const [ruler, setRuler] = useState<RulerMeasurement | null>(null);
   const [cylinderHeightFt, setCylinderHeightFt] = useState(10);
   const [includeOrigin, setIncludeOrigin] = useState(false);
+  const [blockedByWalls, setBlockedByWalls] = useState(true);
   const [gridStrength, setGridStrength] = useState(70);
   const [focusRequest, setFocusRequest] = useState<CameraFocusRequest | null>(null);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
@@ -926,6 +970,7 @@ export default function StandeeScene() {
         setMaps(d.maps);
         setWalls(d.walls);
         setVisionWalls(d.visionWalls);
+        setEffectWalls(d.effectWalls);
         setGrid(d.grid);
         setSource(d.source);
         if (d.reason) setDemoReason(d.reason);
@@ -954,13 +999,19 @@ export default function StandeeScene() {
       if (!active) return;
       const refreshDefaults = () => {
         void OBR.scene.getMetadata().then((metadata) => {
-          if (active) setWallAppearance(parseWallAppearance(metadata[WALL_DEFAULTS_KEY]));
+          if (active) {
+            setWallAppearance(parseWallAppearance(metadata[WALL_DEFAULTS_KEY]));
+            setPhysicalWallHeightFt(parsePhysicalWallHeight(metadata[PHYSICAL_WALL_HEIGHT_KEY]));
+          }
         }).catch((error: unknown) => {
           if (active) setInitializationError(error);
         });
       };
       stopMetadata = OBR.scene.onMetadataChange((metadata) => {
-        if (active) setWallAppearance(parseWallAppearance(metadata[WALL_DEFAULTS_KEY]));
+        if (active) {
+          setWallAppearance(parseWallAppearance(metadata[WALL_DEFAULTS_KEY]));
+          setPhysicalWallHeightFt(parsePhysicalWallHeight(metadata[PHYSICAL_WALL_HEIGHT_KEY]));
+        }
       });
       stopReady = OBR.scene.onReadyChange((ready) => {
         if (active && ready) refreshDefaults();
@@ -1003,12 +1054,30 @@ export default function StandeeScene() {
     () => isPlayerView ? clipSegmentsToVisibility(visionWalls, visibilityPolygons) : [],
     [isPlayerView, visionWalls, visibilityPolygons],
   );
+  const throttledRuler = useThrottledValue(ruler, 100);
   const affectedIds = useMemo(
-    () => ruler ? findAffectedTokens({ ...ruler, cylinderHeightFt }, visibleTokens, { includeOrigin }) : [],
-    [ruler, cylinderHeightFt, visibleTokens, includeOrigin],
+    () => throttledRuler
+      ? findAffectedTokens({ ...throttledRuler, cylinderHeightFt }, visibleTokens, { includeOrigin })
+      : [],
+    [throttledRuler, cylinderHeightFt, visibleTokens, includeOrigin],
   );
   const affectedSet = useMemo(() => new Set(affectedIds), [affectedIds]);
-  const affectedTokens = visibleTokens.filter((token) => affectedSet.has(token.id));
+  const allAffectedTokens = visibleTokens.filter((token) => affectedSet.has(token.id));
+  const lineOfEffectStatuses = useMemo(
+    () => throttledRuler
+      ? getLineOfEffectStatuses(
+          { ...throttledRuler, cylinderHeightFt },
+          allAffectedTokens,
+          visibleTokens,
+          blockedByWalls ? effectWalls : [],
+          physicalWallHeightFt,
+        )
+      : new Map(),
+    [throttledRuler, cylinderHeightFt, allAffectedTokens, visibleTokens, blockedByWalls, effectWalls, physicalWallHeightFt],
+  );
+  const blockedTokens = allAffectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status === "blocked");
+  const affectedTokens = allAffectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status !== "blocked");
+  const coverCount = affectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status === "cover").length;
   const selectedToken = visibleTokens.find((token) => token.id === selectedId);
   const wallPaths = useMemo(() => {
     const paths = new Map<string, { id: string; name: string; overrides: WallSegment["overrides"] }>();
@@ -1085,7 +1154,14 @@ export default function StandeeScene() {
             shadowY={shadowY}
             contactShadow={contactShadow}
             interactive={activeRuler === null}
-            affectedColor={ruler && affectedSet.has(t.id) ? RULER_COLORS[ruler.shape] : undefined}
+            affectedColor={ruler && affectedSet.has(t.id)
+              ? lineOfEffectStatuses.get(t.id)?.status === "blocked" ? "#9ca3af"
+                : lineOfEffectStatuses.get(t.id)?.status === "cover" ? "#eab308" : "#3b82f6"
+              : undefined}
+            affectedLabel={ruler && affectedSet.has(t.id)
+              ? lineOfEffectStatuses.get(t.id)?.status === "cover" ? "cover"
+                : lineOfEffectStatuses.get(t.id)?.status === "blocked" ? "blocked" : undefined
+              : undefined}
             onSelect={setSelectedId}
           />
         ))}
@@ -1153,6 +1229,7 @@ export default function StandeeScene() {
           paths={wallPaths}
           gridStrength={gridStrength}
           onGridStrengthChange={setGridStrength}
+          physicalWallHeightFt={physicalWallHeightFt}
           onClose={() => setShowWallSettings(false)}
         />
       )}
@@ -1162,6 +1239,8 @@ export default function StandeeScene() {
         cylinderHeightFt={cylinderHeightFt}
         includeOrigin={includeOrigin}
         onIncludeOriginChange={setIncludeOrigin}
+        blockedByWalls={blockedByWalls}
+        onBlockedByWallsChange={setBlockedByWalls}
         onSelect={(shape) => {
           if (shape === activeRuler) {
             setActiveRuler(null);
@@ -1180,22 +1259,41 @@ export default function StandeeScene() {
           className="group absolute bottom-[max(4.5rem,calc(env(safe-area-inset-bottom)+3.75rem))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 flex max-w-[min(calc(40vw-1rem),13rem)] flex-col-reverse rounded-lg bg-card/90 text-xs shadow-md backdrop-blur"
         >
           <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 whitespace-nowrap rounded-lg px-3 py-1.5 font-semibold [&::-webkit-details-marker]:hidden">
-            <span>Affected: {affectedTokens.length}</span>
+            <span>Affected: {affectedTokens.length} (cover: {coverCount}), blocked: {blockedTokens.length}</span>
             <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
           </summary>
-          {affectedTokens.length > 0 && (
-            <ul className="max-h-32 space-y-0.5 overflow-y-auto px-2 pt-2">
-              {affectedTokens.map((token) => (
-                <li key={token.id}>
-                  <button type="button" onClick={() => focusToken(token)}
-                    className="w-full truncate rounded px-1.5 py-1 text-left hover:bg-muted"
-                    title={token.visibleLabel?.trim() || token.name}>
-                    {token.visibleLabel?.trim() || (token.name.length > 18 ? token.name.slice(0, 17) + "…" : token.name)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <div className="max-h-40 space-y-1 overflow-y-auto px-2 pt-2 pb-2">
+            <div className="font-semibold text-blue-600">Affected</div>
+            {affectedTokens.length > 0 ? (
+              <ul className="space-y-0.5">
+                {affectedTokens.map((token) => (
+                  <li key={token.id}>
+                    <button type="button" onClick={() => focusToken(token)}
+                      className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-muted"
+                      title={token.visibleLabel?.trim() || token.name}>
+                      <span className="min-w-0 truncate">{token.visibleLabel?.trim() || (token.name.length > 18 ? token.name.slice(0, 17) + "…" : token.name)}</span>
+                      {lineOfEffectStatuses.get(token.id)?.status === "cover" && <span className="shrink-0 text-yellow-600">cover</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="px-1.5 text-muted-foreground">None</p>}
+            <div className="pt-1 font-semibold text-muted-foreground">Blocked</div>
+            {blockedTokens.length > 0 ? (
+              <ul className="space-y-0.5">
+                {blockedTokens.map((token) => (
+                  <li key={token.id}>
+                    <button type="button" onClick={() => focusToken(token)}
+                      className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-muted"
+                      title={token.visibleLabel?.trim() || token.name}>
+                      <span className="min-w-0 truncate">{token.visibleLabel?.trim() || (token.name.length > 18 ? token.name.slice(0, 17) + "…" : token.name)}</span>
+                      <span className="shrink-0 text-muted-foreground">blocked</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="px-1.5 text-muted-foreground">None</p>}
+          </div>
         </details>
       )}
       <button
