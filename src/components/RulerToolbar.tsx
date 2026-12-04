@@ -21,6 +21,8 @@ export default function RulerToolbar({
   onClear,
   onDone,
   onCylinderHeightChange,
+  blockedByWalls,
+  onBlockedByWallsChange,
 }: {
   activeShape: RulerShape | null;
   hasMeasurement: boolean;
@@ -31,6 +33,8 @@ export default function RulerToolbar({
   onClear: () => void;
   onDone: () => void;
   onCylinderHeightChange: (heightFt: number) => void;
+  blockedByWalls: boolean;
+  onBlockedByWallsChange: (blocked: boolean) => void;
 }) {
   const buttonClass = "h-8 rounded px-2 text-xs font-medium whitespace-nowrap";
 
@@ -52,6 +56,10 @@ export default function RulerToolbar({
           {LABELS[shape]}
         </button>
       ))}
+      <label className="flex items-center gap-1 text-xs whitespace-nowrap">
+        <input type="checkbox" checked={blockedByWalls} onChange={(event) => onBlockedByWallsChange(event.target.checked)} />
+        Blocked by walls
+      </label>
       {activeShape === "cylinder" && (
         <label className="flex items-center gap-1 text-xs">
           Height
