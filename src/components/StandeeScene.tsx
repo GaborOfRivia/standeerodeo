@@ -31,6 +31,7 @@ import {
   resolveWallAppearance,
   type WallAppearance,
 } from "@/lib/wall-customization";
+import { findAffectedTokens } from "@/lib/aoe-targets";
 import { buildRulerLayout, type RulerMeasurement, type RulerShape } from "@/lib/ruler-geometry";
 import {
   buildVisibilityPolygons,
@@ -177,15 +178,18 @@ function Standee({
   shadowY,
   contactShadow,
   interactive,
+  affectedColor,
   onSelect,
 }: {
   token: Token;
+  affectedColor?: string | undefined;
   shadowY: number;
   contactShadow: THREE.Texture | null;
   interactive: boolean;
   onSelect: (id: string) => void;
 }) {
   const { texture, aspect } = useCardTexture(token);
+  const ringRadius = (token.sizeCells && token.sizeCells > 0 ? token.sizeCells : 1) / 2;
   const w = STANDEE_H * aspect;
   const elevation = token.height / FEET_PER_CELL;
   const card = useRef<THREE.Group>(null);
@@ -209,6 +213,12 @@ function Standee({
         <mesh rotation-x={-Math.PI / 2} position-y={shadowY} scale={[1.25, 0.8, 1]}>
           <circleGeometry args={[0.45, 32]} />
           <meshBasicMaterial map={contactShadow} transparent depthWrite={false} toneMapped={false} />
+        </mesh>
+      )}
+      {affectedColor && (
+        <mesh rotation-x={-Math.PI / 2} position-y={shadowY + 0.004} renderOrder={12}>
+          <ringGeometry args={[ringRadius * 0.82, ringRadius, 40]} />
+          <meshBasicMaterial color={affectedColor} transparent opacity={0.9} depthWrite={false} toneMapped={false} />
         </mesh>
       )}
       {token.height > 0 && <Line points={[[0, shadowY, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
@@ -289,7 +299,7 @@ function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
   const isSphere = layout.shape === "sphere";
   const isEmanation = layout.shape === "emanation";
   const isCylinder = layout.shape === "cylinder";
-  const volumeCenterY = isCube ? 0 : isCylinder ? layout.heightCells / 2 : layout.radiusCells;
+  const volumeCenterY = isCube ? 0 : isCylinder ? layout.heightCells / 2 : isSphere ? 0 : layout.radiusCells;
 
   return (
     <group position={[measurement.start.x, 0.02, measurement.start.z]} renderOrder={10}>
@@ -895,6 +905,7 @@ export default function StandeeScene() {
   const [activeRuler, setActiveRuler] = useState<RulerShape | null>(null);
   const [ruler, setRuler] = useState<RulerMeasurement | null>(null);
   const [cylinderHeightFt, setCylinderHeightFt] = useState(10);
+  const [includeOrigin, setIncludeOrigin] = useState(false);
   const [gridStrength, setGridStrength] = useState(70);
   const [focusRequest, setFocusRequest] = useState<CameraFocusRequest | null>(null);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
@@ -992,6 +1003,12 @@ export default function StandeeScene() {
     () => isPlayerView ? clipSegmentsToVisibility(visionWalls, visibilityPolygons) : [],
     [isPlayerView, visionWalls, visibilityPolygons],
   );
+  const affectedIds = useMemo(
+    () => ruler ? findAffectedTokens({ ...ruler, cylinderHeightFt }, visibleTokens, { includeOrigin }) : [],
+    [ruler, cylinderHeightFt, visibleTokens, includeOrigin],
+  );
+  const affectedSet = useMemo(() => new Set(affectedIds), [affectedIds]);
+  const affectedTokens = visibleTokens.filter((token) => affectedSet.has(token.id));
   const selectedToken = visibleTokens.find((token) => token.id === selectedId);
   const wallPaths = useMemo(() => {
     const paths = new Map<string, { id: string; name: string; overrides: WallSegment["overrides"] }>();
@@ -1068,6 +1085,7 @@ export default function StandeeScene() {
             shadowY={shadowY}
             contactShadow={contactShadow}
             interactive={activeRuler === null}
+            affectedColor={ruler && affectedSet.has(t.id) ? RULER_COLORS[ruler.shape] : undefined}
             onSelect={setSelectedId}
           />
         ))}
@@ -1154,6 +1172,8 @@ export default function StandeeScene() {
         activeShape={activeRuler}
         hasMeasurement={ruler !== null}
         cylinderHeightFt={cylinderHeightFt}
+        includeOrigin={includeOrigin}
+        onIncludeOriginChange={setIncludeOrigin}
         onSelect={(shape) => {
           if (shape === activeRuler) {
             setActiveRuler(null);
@@ -1166,6 +1186,29 @@ export default function StandeeScene() {
         onDone={() => setActiveRuler(null)}
         onCylinderHeightChange={setCylinderHeightFt}
       />
+      {ruler && (
+        <section
+          aria-label="Affected tokens"
+          className="absolute bottom-[max(4.5rem,calc(env(safe-area-inset-bottom)+3.75rem))] left-[max(0.75rem,env(safe-area-inset-left))] z-10 max-h-40 w-48 overflow-y-auto rounded-lg bg-card/90 p-2 text-xs shadow-md backdrop-blur"
+        >
+          <p className="font-semibold">Affected: {affectedTokens.length}</p>
+          {affectedTokens.length > 0 && (
+            <ul className="mt-1 space-y-0.5">
+              {affectedTokens.map((token) => (
+                <li key={token.id}>
+                  <button
+                    type="button"
+                    onClick={() => focusToken(token)}
+                    className="w-full truncate rounded px-1.5 py-1 text-left hover:bg-muted"
+                  >
+                    {token.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
       <button
         type="button"
         onClick={() => setTopDown((v) => !v)}

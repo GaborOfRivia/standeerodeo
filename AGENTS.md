@@ -36,3 +36,4 @@ use the editor.
 - The Debug tab (src/lib/obr-debug.ts) is read-only: only OBR get* calls, never add/update/delete.
 - Keep a React error boundary around the app and scene content, with shared plain-text diagnostics for router and Owlbear failures, because router boundaries can otherwise hide render errors.
 - Wall cutaway uses a merged mesh with segment-midpoint attributes and smoothed shader uniforms; only scene-item changes rebuild geometry, to keep orbiting inexpensive on phones.
+- Area-of-effect targeting lives in src/lib/aoe-targets.ts (pure, feet-based, tokens as vertical cylinders); the ruler preview geometry must match its 5e shapes so rings agree with what is drawn.

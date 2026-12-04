@@ -10,6 +10,8 @@ export type Token = {
   x: number;
   z: number;
   height: number;
+  /** Footprint in grid cells (1 = one 5-ft square). */
+  sizeCells?: number;
   color: string;
   visible?: boolean;
   visionRangeCells?: number;
@@ -344,6 +346,14 @@ function computeSceneGrid(tokens: Token[], maps: MapFloor[]): GridInfo {
   return { size, divisions: size, centerX, centerZ };
 }
 
+function getTokenSizeCells(item: Image): number {
+  const itemDpi = normalizeDpi(item.grid?.dpi);
+  const w = (item.image?.width ?? itemDpi) * Math.abs(item.scale?.x ?? 1);
+  const h = (item.image?.height ?? itemDpi) * Math.abs(item.scale?.y ?? 1);
+  const size = Math.max(w, h) / itemDpi;
+  return Number.isFinite(size) && size > 0 ? size : 1;
+}
+
 /** Converts raw Owlbear scene items and DPI into 3D tokens, map planes, and grid bounds. */
 export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
   const dpi = normalizeDpi(rawDpi);
@@ -361,6 +371,7 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
         x: i.position.x / dpi,
         z: i.position.y / dpi,
         height: Number.isFinite(h) ? h : 0,
+        sizeCells: getTokenSizeCells(i),
         color: PALETTE[idx % PALETTE.length] ?? "#888",
         visible: i.visible !== false,
         ...(visionRangeCells !== undefined ? { visionRangeCells } : {}),

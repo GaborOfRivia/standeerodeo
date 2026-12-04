@@ -15,6 +15,8 @@ export default function RulerToolbar({
   activeShape,
   hasMeasurement,
   cylinderHeightFt,
+  includeOrigin,
+  onIncludeOriginChange,
   onSelect,
   onClear,
   onDone,
@@ -23,6 +25,8 @@ export default function RulerToolbar({
   activeShape: RulerShape | null;
   hasMeasurement: boolean;
   cylinderHeightFt: number;
+  includeOrigin: boolean;
+  onIncludeOriginChange: (include: boolean) => void;
   onSelect: (shape: RulerShape) => void;
   onClear: () => void;
   onDone: () => void;
@@ -62,6 +66,16 @@ export default function RulerToolbar({
               </option>
             ))}
           </select>
+        </label>
+      )}
+      {activeShape === "emanation" && (
+        <label className="flex items-center gap-1 text-xs">
+          <input
+            type="checkbox"
+            checked={includeOrigin}
+            onChange={(event) => onIncludeOriginChange(event.target.checked)}
+          />
+          Include origin
         </label>
       )}
       {hasMeasurement && (
