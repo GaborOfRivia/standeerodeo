@@ -1,10 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createMapPropCandidate,
+  createManualMapProp,
+  deduplicateMapPropDetections,
+  getMapPropTileRegions,
   getMapPropPosition,
+  getDefaultMapPropHeight,
+  addMapProp,
   MAP_PROPS_KEY,
   parseMapProps,
+  removeMapProp,
   saveMapProps,
+  updateMapProp,
   type MapProp,
 } from "@/lib/map-props";
 import type { MapFloor } from "@/lib/scene-data";
@@ -115,7 +122,7 @@ describe("map object placement", () => {
       depthFraction: 0.1,
       heightFt: 5,
       confidence: 0.72,
-      selected: true,
+      selected: false,
     });
     expect(
       createMapPropCandidate(
@@ -170,6 +177,57 @@ describe("map object placement", () => {
     ]);
   });
 
+  it("creates manual placements using the inverse map transform", () => {
+    const config = {
+      mapId: map.id,
+      kind: "tree" as const,
+      widthCells: 2,
+      depthCells: 1,
+      heightFt: getDefaultMapPropHeight("tree"),
+    };
+    expect(createManualMapProp(map, 12.5, 32, config, "manual-1")).toMatchObject({
+      id: "manual-1",
+      kind: "tree",
+      u: 1,
+      v: 0,
+      widthFraction: 0.1,
+      depthFraction: 0.25,
+    });
+    expect(createManualMapProp(map, 100, 100, config, "outside")).toBeNull();
+  });
+
+  it("merges overlapping tile results and keeps the higher-confidence detection", () => {
+    expect(
+      deduplicateMapPropDetections(
+        [
+          { bbox: [10, 10, 30, 30], class: "chair", score: 0.7 },
+          { bbox: [12, 12, 30, 30], class: "chair", score: 0.9 },
+          { bbox: [70, 70, 20, 20], class: "chair", score: 0.6 },
+        ],
+        100,
+        100,
+      ),
+    ).toHaveLength(2);
+    expect(
+      deduplicateMapPropDetections(
+        [
+          { bbox: [10, 10, 30, 30], class: "chair", score: 0.7 },
+          { bbox: [12, 12, 30, 30], class: "chair", score: 0.9 },
+        ],
+        100,
+        100,
+      )[0]?.confidence,
+    ).toBe(0.9);
+  });
+
+  it("tiles large images with overlap and covers the final image edge", () => {
+    const tiles = getMapPropTileRegions(1500, 1000, 768);
+    expect(tiles).toHaveLength(6);
+    expect(Math.max(...tiles.map((tile) => tile.x + tile.width))).toBe(1500);
+    expect(Math.max(...tiles.map((tile) => tile.y + tile.height))).toBe(1000);
+    expect(tiles.some((tile) => tile.x === 366 && tile.y === 232)).toBe(true);
+  });
+
   it("persists approved props on the selected Owlbear map item", async () => {
     const prop: MapProp = {
       id: "chair-1",
@@ -185,5 +243,27 @@ describe("map object placement", () => {
     await saveMapProps("map-1", [prop]);
 
     expect(obr.image?.metadata[MAP_PROPS_KEY]).toEqual([prop]);
+  });
+
+  it("adds, edits, and removes manually placed props without replacing siblings", async () => {
+    const first: MapProp = {
+      id: "tree-1",
+      label: "tree",
+      kind: "tree",
+      u: 0.4,
+      v: 0.6,
+      widthFraction: 0.12,
+      depthFraction: 0.1,
+      heightFt: 20,
+    };
+    const second: MapProp = { ...first, id: "chair-1", kind: "chair", label: "chair" };
+
+    await addMapProp("map-1", first);
+    await addMapProp("map-1", second);
+    await updateMapProp("map-1", "tree-1", { heightFt: 25 });
+    expect(obr.image?.metadata[MAP_PROPS_KEY]).toEqual([{ ...first, heightFt: 25 }, second]);
+
+    await removeMapProp("map-1", "tree-1");
+    expect(obr.image?.metadata[MAP_PROPS_KEY]).toEqual([second]);
   });
 });

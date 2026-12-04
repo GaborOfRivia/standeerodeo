@@ -38,7 +38,13 @@ import {
 } from "@/lib/wall-customization";
 import { findAffectedTokens } from "@/lib/aoe-targets";
 import { getLineOfEffectStatuses } from "@/lib/aoe-line-of-effect";
-import { getMapPropPosition, type MapProp } from "@/lib/map-props";
+import {
+  addMapProp,
+  createManualMapProp,
+  getMapPropPosition,
+  type MapProp,
+  type MapPropPlacementConfig,
+} from "@/lib/map-props";
 import { buildRulerLayout, type RulerMeasurement, type RulerShape } from "@/lib/ruler-geometry";
 import {
   buildVisibilityPolygons,
@@ -1065,6 +1071,31 @@ function MapPropMesh({ map, prop, y }: { map: MapFloor; prop: MapProp; y: number
   );
 }
 
+function MapPropPlacementSurface({
+  grid,
+  y,
+  onPlace,
+}: {
+  grid: GridInfo;
+  y: number;
+  onPlace: (x: number, z: number) => void;
+}) {
+  return (
+    <mesh
+      position={[grid.centerX ?? 0, y, grid.centerZ ?? 0]}
+      rotation-x={-Math.PI / 2}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.stopPropagation();
+        onPlace(event.point.x, event.point.z);
+      }}
+    >
+      <planeGeometry args={[grid.size * 3, grid.size * 3]} />
+      <meshBasicMaterial transparent opacity={0} colorWrite={false} depthWrite={false} />
+    </mesh>
+  );
+}
+
 export default function StandeeScene() {
   const [tokens, setTokens] = useState<Token[]>(MOCK_TOKENS);
   const [maps, setMaps] = useState<MapFloor[]>([]);
@@ -1081,6 +1112,9 @@ export default function StandeeScene() {
   const [physicalWallHeightFt, setPhysicalWallHeightFt] = useState(DEFAULT_PHYSICAL_WALL_HEIGHT_FT);
   const [showWallSettings, setShowWallSettings] = useState(false);
   const [showMapPropPanel, setShowMapPropPanel] = useState(false);
+  const [mapPropPlacement, setMapPropPlacement] = useState<MapPropPlacementConfig | null>(null);
+  const [mapPropPlacementMessage, setMapPropPlacementMessage] = useState("");
+  const [mapPropPlacementError, setMapPropPlacementError] = useState("");
   const [showWallOutline, setShowWallOutline] = useState(false);
   const [activeRuler, setActiveRuler] = useState<RulerShape | null>(null);
   const [ruler, setRuler] = useState<RulerMeasurement | null>(null);
@@ -1213,6 +1247,35 @@ export default function StandeeScene() {
     setRuler(null);
     publishRuler(null);
   }, [publishRuler]);
+  const handleMapPropPlacementChange = useCallback((config: MapPropPlacementConfig | null) => {
+    if (config) {
+      setActiveRuler(null);
+      clearRuler();
+    }
+    setMapPropPlacement(config);
+    setMapPropPlacementMessage("");
+    setMapPropPlacementError("");
+  }, [clearRuler]);
+  const handleManualMapPropPlace = useCallback(async (worldX: number, worldZ: number) => {
+    if (!mapPropPlacement) return;
+    const map = maps.find((candidate) => candidate.id === mapPropPlacement.mapId);
+    if (!map) {
+      setMapPropPlacementError("The selected map is no longer available.");
+      return;
+    }
+    const prop = createManualMapProp(map, worldX, worldZ, mapPropPlacement);
+    if (!prop) {
+      setMapPropPlacementError("Click inside the selected map and keep the object footprint within its bounds.");
+      return;
+    }
+    setMapPropPlacementError("");
+    try {
+      await addMapProp(map.id, prop);
+      setMapPropPlacementMessage(`${prop.kind} placed and saved.`);
+    } catch (error) {
+      setMapPropPlacementError(error instanceof Error ? error.message : String(error));
+    }
+  }, [mapPropPlacement, maps]);
   const throttledRuler = useThrottledValue(ruler, 100);
   const affectedIds = useMemo(
     () => throttledRuler
@@ -1301,6 +1364,13 @@ export default function StandeeScene() {
         {visibleMaps.flatMap((map) => map.props.map((prop) => (
           <MapPropMesh key={`${map.id}:${prop.id}`} map={map} prop={prop} y={gridY + 0.001} />
         )))}
+        {mapPropPlacement && (
+          <MapPropPlacementSurface
+            grid={grid}
+            y={gridY + 0.002}
+            onPlace={(x, z) => void handleManualMapPropPlace(x, z)}
+          />
+        )}
         <RulerSurface
           activeShape={activeRuler}
           ruler={displayedRuler}
@@ -1343,7 +1413,7 @@ export default function StandeeScene() {
         <OrbitControls
           ref={controls}
           makeDefault
-          enabled={activeRuler === null}
+          enabled={activeRuler === null && mapPropPlacement === null}
           enableDamping
           dampingFactor={0.12}
           rotateSpeed={0.7}
@@ -1414,7 +1484,17 @@ export default function StandeeScene() {
         />
       )}
       {isGm && showMapPropPanel && (
-        <MapPropDetectionPanel maps={maps} onClose={() => setShowMapPropPanel(false)} />
+        <MapPropDetectionPanel
+          maps={maps}
+          placement={mapPropPlacement}
+          placementMessage={mapPropPlacementMessage}
+          placementError={mapPropPlacementError}
+          onPlacementChange={handleMapPropPlacementChange}
+          onClose={() => {
+            setShowMapPropPanel(false);
+            handleMapPropPlacementChange(null);
+          }}
+        />
       )}
       <RulerToolbar
         activeShape={activeRuler}
@@ -1425,6 +1505,7 @@ export default function StandeeScene() {
         blockedByWalls={blockedByWalls}
         onBlockedByWallsChange={setBlockedByWalls}
         onSelect={(shape) => {
+          handleMapPropPlacementChange(null);
           if (shape === activeRuler) {
             setActiveRuler(null);
             clearRuler();
