@@ -32,7 +32,6 @@ import {
   parsePhysicalWallHeight,
   parseWallAppearance,
   resolveWallAppearance,
-  savePhysicalWallHeight,
   type WallAppearance,
 } from "@/lib/wall-customization";
 import { findAffectedTokens } from "@/lib/aoe-targets";
@@ -1081,7 +1080,7 @@ export default function StandeeScene() {
           blockedByWalls ? effectWalls : [],
           physicalWallHeightFt,
         )
-      : new Map(),
+      : new Map<string, { status: "clear" | "cover" | "blocked"; blockedRays: number }>(),
     [throttledRuler, cylinderHeightFt, allAffectedTokens, visibleTokens, blockedByWalls, effectWalls, physicalWallHeightFt],
   );
   const blockedTokens = useMemo(
