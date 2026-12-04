@@ -1032,8 +1032,8 @@ export default function StandeeScene() {
   }, []);
   const chipLabel = source === "owlbear"
     ? isPlayerView
-      ? `Player view (${visibleTokens.length} visible)`
-      : `Live scene (${tokens.length} ${tokens.length === 1 ? "token" : "tokens"})`
+      ? `Players · ${visibleTokens.length}`
+      : `Live · ${tokens.length}`
     : `Demo tokens — ${initializationError !== null ? "Owlbear initialization failed" : demoReason}`;
 
   return (
@@ -1118,53 +1118,41 @@ export default function StandeeScene() {
           Wall texture failed to load: {wallTextureError.reason}
         </div>
       )}
-      <span className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] rounded-md bg-card/80 px-2 py-1 text-xs text-muted-foreground">
+      <span className="pointer-events-none absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] max-w-[calc(50vw-4rem)] whitespace-normal break-words rounded-md bg-card/80 px-2 py-1 text-[11px] leading-tight text-muted-foreground">
         {chipLabel}
       </span>
       {isGm && (
-        <div className="absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(3rem,calc(env(safe-area-inset-top)+2.25rem))] flex flex-wrap items-center gap-2 rounded-lg bg-card/90 px-2.5 py-1.5 text-xs shadow-md backdrop-blur">
-          <button
-            type="button"
-            aria-pressed={showWalls}
-            onClick={() => setShowWalls((v) => !v)}
-            className={`rounded px-2 py-1 font-medium ${showWalls ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
-          >
+        <details className="group absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(3rem,calc(env(safe-area-inset-top)+2.25rem))] z-20 max-w-[calc(100vw-1.5rem)] rounded-lg bg-card/90 text-xs shadow-md backdrop-blur">
+          <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 px-3 py-1.5 font-medium text-card-foreground [&::-webkit-details-marker]:hidden">
             Walls
-          </button>
-          <Button
-            type="button"
-            size="sm"
-            variant={cutaway ? "default" : "secondary"}
-            aria-pressed={cutaway}
-            onClick={() => setCutaway((v) => !v)}
-            className="h-auto rounded px-2 py-1"
-          >
-            Cutaway
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={showWallSettings ? "default" : "secondary"}
-            aria-expanded={showWallSettings}
-            onClick={() => setShowWallSettings((value) => !value)}
-            className="h-auto rounded px-2 py-1"
-          >
-            Wall settings
-          </Button>
-          <button
-            type="button"
-            aria-pressed={showWallOutline}
-            onClick={() => setShowWallOutline((v) => !v)}
-            className={`rounded px-2 py-1 font-medium ${showWallOutline ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground"}`}
-          >
-            Wall outline
-          </button>
-        </div>
+            <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
+          </summary>
+          <div className="flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-2 px-2.5 pb-2">
+            <button type="button" aria-pressed={showWalls} onClick={() => setShowWalls((v) => !v)}
+              className={"rounded px-2 py-1 font-medium " + (showWalls ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
+              {showWalls ? "Walls on" : "Walls off"}
+            </button>
+            <Button type="button" size="sm" variant={cutaway ? "default" : "secondary"} aria-pressed={cutaway}
+              onClick={() => setCutaway((v) => !v)} className="h-auto rounded px-2 py-1">
+              Cutaway
+            </Button>
+            <Button type="button" size="sm" variant={showWallSettings ? "default" : "secondary"} aria-expanded={showWallSettings}
+              onClick={() => setShowWallSettings((value) => !value)} className="h-auto rounded px-2 py-1">
+              Wall settings
+            </Button>
+            <button type="button" aria-pressed={showWallOutline} onClick={() => setShowWallOutline((v) => !v)}
+              className={"rounded px-2 py-1 font-medium " + (showWallOutline ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground")}>
+              Wall outline
+            </button>
+          </div>
+        </details>
       )}
       {isGm && showWallSettings && (
         <WallCustomizationPanel
           defaults={wallAppearance}
           paths={wallPaths}
+          gridStrength={gridStrength}
+          onGridStrengthChange={setGridStrength}
           onClose={() => setShowWallSettings(false)}
         />
       )}
@@ -1187,27 +1175,28 @@ export default function StandeeScene() {
         onCylinderHeightChange={setCylinderHeightFt}
       />
       {ruler && (
-        <section
+        <details
           aria-label="Affected tokens"
-          className="absolute bottom-[max(4.5rem,calc(env(safe-area-inset-bottom)+3.75rem))] left-[max(0.75rem,env(safe-area-inset-left))] z-10 max-h-40 w-48 overflow-y-auto rounded-lg bg-card/90 p-2 text-xs shadow-md backdrop-blur"
+          className="group absolute bottom-[max(4.5rem,calc(env(safe-area-inset-bottom)+3.75rem))] left-[max(0.75rem,env(safe-area-inset-left))] z-20 flex max-w-[min(13rem,calc(100vw-1.5rem))] flex-col-reverse rounded-lg bg-card/90 text-xs shadow-md backdrop-blur"
         >
-          <p className="font-semibold">Affected: {affectedTokens.length}</p>
+          <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 whitespace-nowrap rounded-lg px-3 py-1.5 font-semibold [&::-webkit-details-marker]:hidden">
+            <span>Affected: {affectedTokens.length}</span>
+            <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
+          </summary>
           {affectedTokens.length > 0 && (
-            <ul className="mt-1 space-y-0.5">
+            <ul className="max-h-32 space-y-0.5 overflow-y-auto px-2 pt-2">
               {affectedTokens.map((token) => (
                 <li key={token.id}>
-                  <button
-                    type="button"
-                    onClick={() => focusToken(token)}
+                  <button type="button" onClick={() => focusToken(token)}
                     className="w-full truncate rounded px-1.5 py-1 text-left hover:bg-muted"
-                  >
-                    {token.name}
+                    title={token.visibleLabel?.trim() || token.name}>
+                    {token.visibleLabel?.trim() || (token.name.length > 18 ? token.name.slice(0, 17) + "…" : token.name)}
                   </button>
                 </li>
               ))}
             </ul>
           )}
-        </section>
+        </details>
       )}
       <button
         type="button"
@@ -1221,20 +1210,6 @@ export default function StandeeScene() {
         </svg>
         <span className="hidden sm:inline">{topDown ? "Tilt" : "Top-down"}</span>
       </button>
-      <label className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] z-10 flex items-center gap-2 rounded-lg bg-card/90 px-2.5 py-2 text-xs text-card-foreground shadow-md backdrop-blur">
-        <span>Grid</span>
-        <input
-          aria-label="Grid strength"
-          type="range"
-          min={0}
-          max={100}
-          step={5}
-          value={gridStrength}
-          onChange={(event) => setGridStrength(Number(event.target.value))}
-          className="w-20 accent-primary sm:w-24"
-        />
-        <span className="w-8 text-right tabular-nums">{gridStrength}%</span>
-      </label>
       {selectedToken && (
         <TokenPanel
           token={selectedToken}

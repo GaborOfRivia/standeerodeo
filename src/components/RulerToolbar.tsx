@@ -35,11 +35,12 @@ export default function RulerToolbar({
   const buttonClass = "h-8 rounded px-2 text-xs font-medium whitespace-nowrap";
 
   return (
-    <div
-      role="toolbar"
-      aria-label="Area rulers"
-      className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-10 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-1.5 rounded-lg bg-card/90 p-2 shadow-md backdrop-blur"
-    >
+    <details className="group absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-10 max-w-[calc(100vw-1.5rem)] rounded-lg bg-card/90 shadow-md backdrop-blur">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-card-foreground [&::-webkit-details-marker]:hidden">
+        Area of effect
+        <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
+      </summary>
+      <div role="toolbar" aria-label="Area rulers" className="flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-1.5 px-2 pb-2">
       {RULER_SHAPES.map((shape) => (
         <button
           key={shape}
@@ -96,6 +97,7 @@ export default function RulerToolbar({
           Done
         </button>
       )}
-    </div>
+      </div>
+    </details>
   );
 }

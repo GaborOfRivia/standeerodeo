@@ -27,10 +27,14 @@ export default function WallCustomizationPanel({
   defaults,
   paths,
   onClose,
+  gridStrength = 70,
+  onGridStrengthChange = () => {},
 }: {
   defaults: WallAppearance;
   paths: WallPathOption[];
   onClose: () => void;
+  gridStrength?: number;
+  onGridStrengthChange?: (strength: number) => void;
 }) {
   const [defaultDraft, setDefaultDraft] = useState(defaults);
   const [selectedPathId, setSelectedPathId] = useState("");
@@ -134,6 +138,20 @@ export default function WallCustomizationPanel({
           ×
         </button>
       </div>
+
+      <details className="mb-3 border-b border-border pb-3">
+        <summary className="cursor-pointer list-none py-1 text-xs font-semibold text-muted-foreground [&::-webkit-details-marker]:hidden">
+          Grid opacity <span className="ml-1 font-normal tabular-nums">({gridStrength}%)</span>
+        </summary>
+        <label className="mt-2 flex items-center gap-2 text-xs">
+          <span className="shrink-0">Opacity</span>
+          <input aria-label="Grid strength" type="range" min={0} max={100} step={5} value={gridStrength}
+            onChange={(event) => onGridStrengthChange(Number(event.target.value))}
+            className="min-w-0 flex-1 accent-primary"
+          />
+          <span className="w-9 text-right tabular-nums">{gridStrength}%</span>
+        </label>
+      </details>
 
       <fieldset disabled={busy !== null} className="space-y-2 border-b border-border pb-3">
         <legend className="mb-2 text-xs font-semibold text-muted-foreground">Global default</legend>

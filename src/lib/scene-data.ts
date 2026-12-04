@@ -7,6 +7,8 @@ export type PortraitStatus = "portrait" | "image" | "video" | "placeholder";
 export type Token = {
   id: string;
   name: string;
+  /** Visible label entered in Owlbear text, when present. */
+  visibleLabel?: string;
   x: number;
   z: number;
   height: number;
@@ -365,9 +367,11 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
       const rawHeight = i.metadata?.[HEIGHT_KEY] ?? i.metadata?.[LEGACY_HEIGHT_KEY] ?? 0;
       const h = Number(rawHeight);
       const visionRangeCells = i.layer === "CHARACTER" ? getDynamicFogVisionRange(i.metadata, dpi) : undefined;
+      const visibleLabel = typeof i.text?.plainText === "string" ? i.text.plainText.trim() : "";
       return {
         id: i.id,
         name: getTokenLabel(i),
+        ...(visibleLabel ? { visibleLabel } : {}),
         x: i.position.x / dpi,
         z: i.position.y / dpi,
         height: Number.isFinite(h) ? h : 0,
