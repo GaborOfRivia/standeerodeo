@@ -1,5 +1,5 @@
 import type { Image, Item, Path, PathCommand } from "@owlbear-rodeo/sdk";
-import { buildFogBlockingSegments, buildFogPathSegments } from "./wall-geometry";
+import { buildFogBlockingSegments, buildFogLineOfEffectSegments, buildFogPathSegments } from "./wall-geometry";
 import OBR, { obrReady } from "./obr-sdk";
 import { WALL_APPEARANCE_KEY, parseWallAppearanceOverrides, type WallAppearanceOverrides } from "./wall-customization";
 
@@ -46,6 +46,7 @@ export type WallSegment = {
   x2: number;
   z2: number;
   overrides: WallAppearanceOverrides;
+  blockHeightRatio?: number;
 };
 export type GridInfo = { size: number; divisions: number; centerX?: number; centerZ?: number };
 export type SceneData = {
@@ -53,6 +54,7 @@ export type SceneData = {
   maps: MapFloor[];
   walls: WallSegment[];
   visionWalls: WallSegment[];
+  effectWalls: WallSegment[];
   wallItemCount: number;
   grid: GridInfo;
   source: "owlbear" | "mock";
@@ -426,10 +428,14 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
       x2: segment.end[0],
       z2: segment.end[1],
       overrides: parseWallAppearanceOverrides(item.metadata?.[WALL_APPEARANCE_KEY]),
+      ...(segment.blockHeightRatio !== undefined ? { blockHeightRatio: segment.blockHeightRatio } : {}),
     }));
   const walls = wallItems.flatMap((item) => mapWallSegments(buildFogPathSegments([item], dpi), item));
   const visionWalls = wallItems.flatMap((item) =>
     mapWallSegments(buildFogBlockingSegments([item], dpi), item),
+  );
+  const effectWalls = wallItems.flatMap((item) =>
+    mapWallSegments(buildFogLineOfEffectSegments([item], dpi), item),
   );
 
   return {
@@ -437,6 +443,7 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
     maps,
     walls,
     visionWalls,
+    effectWalls,
     wallItemCount: wallItems.length,
     grid: computeSceneGrid(tokens, maps),
     source: "owlbear",
@@ -481,7 +488,7 @@ export async function waitForSceneReady(isCancelled?: () => boolean): Promise<bo
 export async function loadSceneData(): Promise<SceneData> {
   try {
     if (!OBR.isAvailable) {
-      return { tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" };
+      return { tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], effectWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" };
     }
     await obrReady();
     const sceneReady = await waitForSceneReady();
