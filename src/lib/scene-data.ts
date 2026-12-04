@@ -2,6 +2,7 @@ import type { Image, Item, Path, PathCommand } from "@owlbear-rodeo/sdk";
 import { buildFogBlockingSegments, buildFogLineOfEffectSegments, buildFogPathSegments } from "./wall-geometry";
 import OBR, { obrReady } from "./obr-sdk";
 import { WALL_APPEARANCE_KEY, parseWallAppearanceOverrides, type WallAppearanceOverrides } from "./wall-customization";
+import { MAP_PROPS_KEY, parseMapProps, type MapProp } from "./map-props";
 
 export type PortraitStatus = "portrait" | "image" | "video" | "placeholder";
 export type Token = {
@@ -37,6 +38,7 @@ export type MapFloor = {
   scaleX: number;
   scaleY: number;
   rotationDeg: number;
+  props: MapProp[];
 };
 export type WallSegment = {
   id: string;
@@ -412,6 +414,7 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
         scaleX: i.scale?.x ?? 1,
         scaleY: i.scale?.y ?? 1,
         rotationDeg: i.rotation ?? 0,
+        props: parseMapProps(i.metadata?.[MAP_PROPS_KEY]),
       };
     });
 

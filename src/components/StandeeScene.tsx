@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import RulerToolbar from "@/components/RulerToolbar";
 import TokenPanel from "@/components/TokenPanel";
 import WallCustomizationPanel from "@/components/WallCustomizationPanel";
+import MapPropDetectionPanel from "@/components/MapPropDetectionPanel";
 import { useSharedRuler } from "@/hooks/useSharedRuler";
 import { removeMapDiagnostic, setMapDiagnostic } from "@/components/map-diagnostics";
 import {
@@ -37,6 +38,7 @@ import {
 } from "@/lib/wall-customization";
 import { findAffectedTokens } from "@/lib/aoe-targets";
 import { getLineOfEffectStatuses } from "@/lib/aoe-line-of-effect";
+import { getMapPropPosition, type MapProp } from "@/lib/map-props";
 import { buildRulerLayout, type RulerMeasurement, type RulerShape } from "@/lib/ruler-geometry";
 import {
   buildVisibilityPolygons,
@@ -935,6 +937,134 @@ function WallOutline({ walls, y }: { walls: WallSegment[]; y: number }) {
   );
 }
 
+function MapPropMesh({ map, prop, y }: { map: MapFloor; prop: MapProp; y: number }) {
+  const position = getMapPropPosition(map, prop);
+  const width = Math.max(0.08, position.width);
+  const depth = Math.max(0.08, position.depth);
+  const height = Math.max(0.08, prop.heightFt / FEET_PER_CELL);
+  const supportWidth = Math.max(0.035, Math.min(width, depth) * 0.12);
+  const seatY = height * 0.45;
+  const topThickness = Math.max(0.04, Math.min(width, depth) * 0.07);
+  const corners = [
+    [-width / 2 + supportWidth / 2, -depth / 2 + supportWidth / 2],
+    [width / 2 - supportWidth / 2, -depth / 2 + supportWidth / 2],
+    [-width / 2 + supportWidth / 2, depth / 2 - supportWidth / 2],
+    [width / 2 - supportWidth / 2, depth / 2 - supportWidth / 2],
+  ] as const;
+
+  return (
+    <group
+      position={[position.x, y, position.z]}
+      rotation-y={-THREE.MathUtils.degToRad(position.rotationDeg)}
+    >
+      {prop.kind === "tree" && (
+        <>
+          <mesh position={[0, height * 0.2, 0]}>
+            <cylinderGeometry args={[supportWidth * 1.4, supportWidth * 2, height * 0.4, 6]} />
+            <meshStandardMaterial color="#68442b" />
+          </mesh>
+          <mesh position={[0, height * 0.68, 0]}>
+            <coneGeometry args={[Math.max(width, depth) * 0.48, height * 0.64, 7]} />
+            <meshStandardMaterial color="#386b3d" roughness={0.95} />
+          </mesh>
+        </>
+      )}
+      {prop.kind === "plant" && (
+        <>
+          <mesh position={[0, height * 0.16, 0]}>
+            <cylinderGeometry args={[width * 0.22, width * 0.3, height * 0.32, 8]} />
+            <meshStandardMaterial color="#9b5637" />
+          </mesh>
+          <mesh position={[0, height * 0.63, 0]}>
+            <sphereGeometry args={[Math.max(width, depth) * 0.38, 8, 6]} />
+            <meshStandardMaterial color="#477b43" roughness={0.9} />
+          </mesh>
+        </>
+      )}
+      {(prop.kind === "table" || prop.kind === "bench") && (
+        <>
+          <mesh position={[0, seatY, 0]}>
+            <boxGeometry args={[width, topThickness, depth]} />
+            <meshStandardMaterial color="#79583b" roughness={0.9} />
+          </mesh>
+          {corners.map(([x, z], index) => (
+            <mesh key={index} position={[x, seatY / 2, z]}>
+              <boxGeometry args={[supportWidth, seatY, supportWidth]} />
+              <meshStandardMaterial color="#62452f" roughness={0.95} />
+            </mesh>
+          ))}
+        </>
+      )}
+      {prop.kind === "chair" && (
+        <>
+          <mesh position={[0, seatY, 0]}>
+            <boxGeometry args={[width, topThickness, depth]} />
+            <meshStandardMaterial color="#79583b" roughness={0.9} />
+          </mesh>
+          {corners.map(([x, z], index) => (
+            <mesh key={index} position={[x, seatY / 2, z]}>
+              <boxGeometry args={[supportWidth, seatY, supportWidth]} />
+              <meshStandardMaterial color="#62452f" roughness={0.95} />
+            </mesh>
+          ))}
+          <mesh position={[0, seatY + height * 0.27, -depth * 0.44]}>
+            <boxGeometry args={[width, height * 0.54, topThickness]} />
+            <meshStandardMaterial color="#79583b" roughness={0.9} />
+          </mesh>
+        </>
+      )}
+      {prop.kind === "couch" && (
+        <>
+          <mesh position={[0, height * 0.22, 0]}>
+            <boxGeometry args={[width, height * 0.4, depth]} />
+            <meshStandardMaterial color="#765044" roughness={0.95} />
+          </mesh>
+          <mesh position={[0, height * 0.62, -depth * 0.4]}>
+            <boxGeometry args={[width, height * 0.64, depth * 0.2]} />
+            <meshStandardMaterial color="#765044" roughness={0.95} />
+          </mesh>
+          {[-1, 1].map((side) => (
+            <mesh key={side} position={[side * width * 0.44, height * 0.4, 0]}>
+              <boxGeometry args={[width * 0.12, height * 0.55, depth]} />
+              <meshStandardMaterial color="#694339" roughness={0.95} />
+            </mesh>
+          ))}
+        </>
+      )}
+      {prop.kind === "bed" && (
+        <>
+          <mesh position={[0, height * 0.28, 0]}>
+            <boxGeometry args={[width, height * 0.45, depth]} />
+            <meshStandardMaterial color="#886b4c" roughness={0.9} />
+          </mesh>
+          <mesh position={[0, height * 0.56, -depth * 0.28]}>
+            <boxGeometry args={[width * 0.38, height * 0.12, depth * 0.25]} />
+            <meshStandardMaterial color="#e1d8c6" roughness={1} />
+          </mesh>
+        </>
+      )}
+      {prop.kind === "cabinet" && (
+        <mesh position={[0, height / 2, 0]}>
+          <boxGeometry args={[width, height, depth]} />
+          <meshStandardMaterial color="#8b7359" roughness={0.9} />
+        </mesh>
+      )}
+      {prop.kind === "decoration" && (
+        <>
+          <mesh position={[0, height * 0.3, 0]}>
+            <cylinderGeometry args={[width * 0.18, width * 0.28, height * 0.6, 8]} />
+            <meshStandardMaterial color="#9b6549" roughness={0.65} />
+          </mesh>
+          <mesh position={[0, height * 0.68, 0]}>
+            <sphereGeometry args={[Math.max(width, depth) * 0.22, 8, 6]} />
+            <meshStandardMaterial color="#b39770" roughness={0.75} />
+          </mesh>
+        </>
+      )}
+    </group>
+  );
+}
+
 export default function StandeeScene() {
   const [tokens, setTokens] = useState<Token[]>(MOCK_TOKENS);
   const [maps, setMaps] = useState<MapFloor[]>([]);
@@ -950,6 +1080,7 @@ export default function StandeeScene() {
   const [wallAppearance, setWallAppearance] = useState<WallAppearance>(DEFAULT_WALL_APPEARANCE);
   const [physicalWallHeightFt, setPhysicalWallHeightFt] = useState(DEFAULT_PHYSICAL_WALL_HEIGHT_FT);
   const [showWallSettings, setShowWallSettings] = useState(false);
+  const [showMapPropPanel, setShowMapPropPanel] = useState(false);
   const [showWallOutline, setShowWallOutline] = useState(false);
   const [activeRuler, setActiveRuler] = useState<RulerShape | null>(null);
   const [ruler, setRuler] = useState<RulerMeasurement | null>(null);
@@ -1167,6 +1298,9 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
+        {visibleMaps.flatMap((map) => map.props.map((prop) => (
+          <MapPropMesh key={`${map.id}:${prop.id}`} map={map} prop={prop} y={gridY + 0.001} />
+        )))}
         <RulerSurface
           activeShape={activeRuler}
           ruler={displayedRuler}
@@ -1258,6 +1392,10 @@ export default function StandeeScene() {
               onClick={() => setShowWallSettings((value) => !value)} className="h-auto rounded px-2 py-1">
               Wall settings
             </Button>
+            <Button type="button" size="sm" variant={showMapPropPanel ? "default" : "secondary"} aria-expanded={showMapPropPanel}
+              onClick={() => setShowMapPropPanel((value) => !value)} className="h-auto rounded px-2 py-1">
+              3D map objects
+            </Button>
             <button type="button" aria-pressed={showWallOutline} onClick={() => setShowWallOutline((v) => !v)}
               className={"rounded px-2 py-1 font-medium " + (showWallOutline ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground")}>
               Wall outline
@@ -1274,6 +1412,9 @@ export default function StandeeScene() {
           physicalWallHeightFt={physicalWallHeightFt}
           onClose={() => setShowWallSettings(false)}
         />
+      )}
+      {isGm && showMapPropPanel && (
+        <MapPropDetectionPanel maps={maps} onClose={() => setShowMapPropPanel(false)} />
       )}
       <RulerToolbar
         activeShape={activeRuler}

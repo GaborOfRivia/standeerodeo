@@ -312,6 +312,7 @@ describe("scene-data", () => {
         scaleX: 2,
         scaleY: 1.5,
         rotationDeg: 90,
+        props: [],
       },
     ]);
   });

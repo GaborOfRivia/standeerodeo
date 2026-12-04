@@ -10,6 +10,8 @@ The GM's active area ruler is shared live with players in the 3D extension and a
 
 The 3D view also has a per-user grid-strength slider, soft token contact shadows, and a Focus view action in the selected token panel.
 
+GMs can use **3D map objects** to scan a selected map image for common furniture and plant classes, review detections, adjust their 3D type and height, and save approved objects to the map. Inference runs in the browser and the map image is not uploaded; the detector weights are downloaded on the first scan. This creates simple low-poly stand-ins over the original map artwork, not clean image cutouts, and stylized objects may not be detected.
+
 Player view uses the Dynamic Fog light settings on CHARACTER tokens (`rodeo.owlbear.dynamic-fog/light`): `attenuationRadius` sets sight range, visible FOG paths and closed Dynamic Fog doors block sight, and the map is masked outside the combined current vision areas. GM view remains unrestricted.
 
 Outside Owlbear Rodeo, the app uses mock tokens for preview. Inside a room, it reads the live scene and grid through `@owlbear-rodeo/sdk`.
