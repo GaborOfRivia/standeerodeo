@@ -3,6 +3,7 @@ import {
   chooseWallTexture,
   isWallProfile,
   saveDefaultWallAppearance,
+  savePhysicalWallHeight,
   saveWallAppearanceOverride,
   type WallAppearance,
   type WallAppearanceOverrides,
@@ -15,7 +16,7 @@ type WallPathOption = {
   overrides: WallAppearanceOverrides;
 };
 
-type BusyAction = "defaults" | "override" | "default-texture" | "path-texture" | null;
+type BusyAction = "defaults" | "override" | "default-texture" | "path-texture" | "physical-height" | null;
 
 const PROFILE_LABELS: Record<WallProfile, string> = {
   solid: "Solid",
@@ -29,14 +30,17 @@ export default function WallCustomizationPanel({
   onClose,
   gridStrength = 70,
   onGridStrengthChange = () => {},
+  physicalWallHeightFt = 10,
 }: {
   defaults: WallAppearance;
   paths: WallPathOption[];
   onClose: () => void;
   gridStrength?: number;
   onGridStrengthChange?: (strength: number) => void;
+  physicalWallHeightFt?: number;
 }) {
   const [defaultDraft, setDefaultDraft] = useState(defaults);
+  const [physicalHeightDraft, setPhysicalHeightDraft] = useState(physicalWallHeightFt);
   const [selectedPathId, setSelectedPathId] = useState("");
   const [pathDraft, setPathDraft] = useState<WallAppearanceOverrides>({});
   const [busy, setBusy] = useState<BusyAction>(null);
@@ -46,6 +50,7 @@ export default function WallCustomizationPanel({
   const selectedPath = paths.find((path) => path.id === selectedPathId);
 
   useEffect(() => setDefaultDraft(defaults), [defaults]);
+  useEffect(() => setPhysicalHeightDraft(physicalWallHeightFt), [physicalWallHeightFt]);
   useEffect(
     () => setPathDraft(selectedPath?.overrides ?? {}),
     [selectedPathId, selectedPath?.overrides],
@@ -152,6 +157,36 @@ export default function WallCustomizationPanel({
           <span className="w-9 text-right tabular-nums">{gridStrength}%</span>
         </label>
       </details>
+
+      <fieldset disabled={busy !== null} className="mb-3 space-y-2 border-b border-border pb-3">
+        <legend className="mb-2 text-xs font-semibold text-muted-foreground">Physical blocking height</legend>
+        <label className="block text-xs">
+          {physicalHeightDraft} ft
+          <input
+            aria-label="Physical wall height for line of effect"
+            type="range"
+            min="0"
+            max="30"
+            step="0.5"
+            value={physicalHeightDraft}
+            onChange={(event) => setPhysicalHeightDraft(Number(event.target.value))}
+            className="w-full accent-primary"
+          />
+        </label>
+        <p className="text-[11px] text-muted-foreground">Used for area-of-effect blocking only. Visual wall height and cutaway do not affect it.</p>
+        <button
+          type="button"
+          disabled={busy !== null || physicalHeightDraft === physicalWallHeightFt}
+          onClick={() => void perform(
+            "physical-height",
+            () => savePhysicalWallHeight(physicalHeightDraft),
+            "Physical wall height saved.",
+          )}
+          className={actionClass + " bg-primary text-primary-foreground"}
+        >
+          {busy === "physical-height" ? "Saving…" : "Save physical height"}
+        </button>
+      </fieldset>
 
       <fieldset disabled={busy !== null} className="space-y-2 border-b border-border pb-3">
         <legend className="mb-2 text-xs font-semibold text-muted-foreground">Global default</legend>
