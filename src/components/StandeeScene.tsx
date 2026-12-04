@@ -1275,8 +1275,8 @@ export default function StandeeScene() {
           aria-label="Affected tokens"
           className="group absolute bottom-[max(4.5rem,calc(env(safe-area-inset-bottom)+3.75rem))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 flex max-w-[min(calc(40vw-1rem),13rem)] flex-col-reverse rounded-lg bg-card/90 text-xs shadow-md backdrop-blur"
         >
-          <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 whitespace-nowrap rounded-lg px-3 py-1.5 font-semibold [&::-webkit-details-marker]:hidden">
-            <span>Affected: {affectedTokens.length} (cover: {coverCount}), blocked: {blockedTokens.length}</span>
+          <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-1.5 font-semibold [&::-webkit-details-marker]:hidden">
+            <span className="min-w-0 flex-1 whitespace-normal">Affected: {affectedTokens.length} (cover: {coverCount}), blocked: {blockedTokens.length}</span>
             <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
           </summary>
           <div className="max-h-40 space-y-1 overflow-y-auto px-2 pt-2 pb-2">
