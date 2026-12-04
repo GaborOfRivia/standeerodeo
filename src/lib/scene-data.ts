@@ -493,7 +493,7 @@ export async function loadSceneData(): Promise<SceneData> {
     await obrReady();
     const sceneReady = await waitForSceneReady();
     if (!sceneReady) {
-      return { tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" };
+      return { tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], effectWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" };
     }
     const [items, dpi] = await Promise.all([OBR.scene.items.getItems(), OBR.scene.grid.getDpi()]);
     return buildSceneFromItems(items, dpi);
@@ -508,7 +508,7 @@ export function subscribeSceneData(
   onError: (error: unknown) => void,
 ): () => void {
   if (!OBR.isAvailable) {
-    onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" });
+    onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], effectWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "Owlbear Rodeo not detected" });
     return () => {};
   }
 
@@ -555,7 +555,7 @@ export function subscribeSceneData(
 
   const start = async () => {
     try {
-      onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear Rodeo" });
+      onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], effectWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear Rodeo" });
       await obrReady();
       if (!active) return;
 
@@ -565,7 +565,7 @@ export function subscribeSceneData(
       if (readyNow) {
         await attachLiveScene();
       } else {
-        onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
+        onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], effectWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
       }
 
       if (typeof OBR.scene.onReadyChange === "function") {
@@ -575,7 +575,7 @@ export function subscribeSceneData(
           if (ready) {
             void attachLiveScene();
           } else {
-            onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
+            onData({ tokens: MOCK_TOKENS, maps: [], walls: [], visionWalls: [], effectWalls: [], wallItemCount: 0, grid: MOCK_GRID, source: "mock", reason: "waiting for Owlbear scene" });
           }
         });
       }
