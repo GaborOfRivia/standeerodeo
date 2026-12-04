@@ -1046,10 +1046,16 @@ export default function StandeeScene() {
     );
     return buildVisibilityPolygons(sources, visionWalls);
   }, [isPlayerView, tokens, visionWalls]);
-  const visibleTokens = isPlayerView
-    ? tokens.filter((token) => token.visible !== false && isPointVisible([token.x, token.z], visibilityPolygons))
-    : tokens;
-  const visibleMaps = isPlayerView ? maps.filter((map) => map.visible !== false) : maps;
+  const visibleTokens = useMemo(
+    () => isPlayerView
+      ? tokens.filter((token) => token.visible !== false && isPointVisible([token.x, token.z], visibilityPolygons))
+      : tokens,
+    [isPlayerView, tokens, visibilityPolygons],
+  );
+  const visibleMaps = useMemo(
+    () => isPlayerView ? maps.filter((map) => map.visible !== false) : maps,
+    [isPlayerView, maps],
+  );
   const visiblePlayerWalls = useMemo(
     () => isPlayerView ? clipSegmentsToVisibility(visionWalls, visibilityPolygons) : [],
     [isPlayerView, visionWalls, visibilityPolygons],
@@ -1062,7 +1068,10 @@ export default function StandeeScene() {
     [throttledRuler, cylinderHeightFt, visibleTokens, includeOrigin],
   );
   const affectedSet = useMemo(() => new Set(affectedIds), [affectedIds]);
-  const allAffectedTokens = visibleTokens.filter((token) => affectedSet.has(token.id));
+  const allAffectedTokens = useMemo(
+    () => visibleTokens.filter((token) => affectedSet.has(token.id)),
+    [visibleTokens, affectedSet],
+  );
   const lineOfEffectStatuses = useMemo(
     () => throttledRuler
       ? getLineOfEffectStatuses(
@@ -1075,9 +1084,18 @@ export default function StandeeScene() {
       : new Map(),
     [throttledRuler, cylinderHeightFt, allAffectedTokens, visibleTokens, blockedByWalls, effectWalls, physicalWallHeightFt],
   );
-  const blockedTokens = allAffectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status === "blocked");
-  const affectedTokens = allAffectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status !== "blocked");
-  const coverCount = affectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status === "cover").length;
+  const blockedTokens = useMemo(
+    () => allAffectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status === "blocked"),
+    [allAffectedTokens, lineOfEffectStatuses],
+  );
+  const affectedTokens = useMemo(
+    () => allAffectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status !== "blocked"),
+    [allAffectedTokens, lineOfEffectStatuses],
+  );
+  const coverCount = useMemo(
+    () => affectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status === "cover").length,
+    [affectedTokens, lineOfEffectStatuses],
+  );
   const selectedToken = visibleTokens.find((token) => token.id === selectedId);
   const wallPaths = useMemo(() => {
     const paths = new Map<string, { id: string; name: string; overrides: WallSegment["overrides"] }>();
