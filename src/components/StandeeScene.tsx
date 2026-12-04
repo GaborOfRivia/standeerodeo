@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import RulerToolbar from "@/components/RulerToolbar";
 import TokenPanel from "@/components/TokenPanel";
 import WallCustomizationPanel from "@/components/WallCustomizationPanel";
+import { useSharedRuler } from "@/hooks/useSharedRuler";
 import { removeMapDiagnostic, setMapDiagnostic } from "@/components/map-diagnostics";
 import {
   FEET_PER_CELL,
@@ -483,7 +484,7 @@ function PlayerVisionMask({
       renderOrder={100}
     >
       <planeGeometry args={[grid.size, grid.size]} />
-      <meshBasicMaterial map={texture} transparent depthWrite={false} toneMapped={false} />
+      <meshBasicMaterial map={texture} transparent depthWrite={false} depthTest={false} toneMapped={false} />
     </mesh>
   );
 }
@@ -992,6 +993,21 @@ export default function StandeeScene() {
     () => isPlayerView ? clipSegmentsToVisibility(visionWalls, visibilityPolygons) : [],
     [isPlayerView, visionWalls, visibilityPolygons],
   );
+  const { remoteRuler, syncError, publishRuler } = useSharedRuler({
+    isGm,
+    isPlayerView,
+    ruler,
+    visionPolygons: visibilityPolygons,
+  });
+  const displayedRuler = isPlayerView ? ruler ?? remoteRuler : ruler;
+  const handleRulerChange = useCallback((measurement: RulerMeasurement) => {
+    setRuler(measurement);
+    publishRuler(measurement);
+  }, [publishRuler]);
+  const clearRuler = useCallback(() => {
+    setRuler(null);
+    publishRuler(null);
+  }, [publishRuler]);
   const selectedToken = visibleTokens.find((token) => token.id === selectedId);
   const wallPaths = useMemo(() => {
     const paths = new Map<string, { id: string; name: string; overrides: WallSegment["overrides"] }>();
@@ -1041,15 +1057,12 @@ export default function StandeeScene() {
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
-        {isPlayerView && (
-          <PlayerVisionMask grid={grid} polygons={visibilityPolygons} y={gridY + 0.001} />
-        )}
         <RulerSurface
           activeShape={activeRuler}
-          ruler={ruler}
+          ruler={displayedRuler}
           grid={grid}
           cylinderHeightFt={cylinderHeightFt}
-          onChange={setRuler}
+          onChange={handleRulerChange}
         />
         {((isGm && showWalls) || (isPlayerView && visiblePlayerWalls.length > 0)) && (
           <WallsMesh
@@ -1071,6 +1084,9 @@ export default function StandeeScene() {
             onSelect={setSelectedId}
           />
         ))}
+        {isPlayerView && (
+          <PlayerVisionMask grid={grid} polygons={visibilityPolygons} y={gridY + 0.001} />
+        )}
         <OrbitControls
           ref={controls}
           makeDefault
@@ -1095,6 +1111,7 @@ export default function StandeeScene() {
         />
       </Canvas>
       {initializationError !== null && <div className="absolute inset-x-0 top-16 z-10"><ErrorDetails error={initializationError} /></div>}
+      {syncError !== null && <div className="absolute inset-x-0 top-24 z-10"><ErrorDetails error={syncError} /></div>}
       {wallTextureError && wallTextureUrls.has(wallTextureError.url) && (
         <div role="alert" className="absolute inset-x-3 bottom-14 z-10 rounded-md border border-destructive/40 bg-card/95 p-2 text-xs text-destructive sm:left-auto sm:right-3 sm:max-w-sm">
           Wall texture failed to load: {wallTextureError.reason}
@@ -1157,13 +1174,17 @@ export default function StandeeScene() {
         onSelect={(shape) => {
           if (shape === activeRuler) {
             setActiveRuler(null);
+            clearRuler();
             return;
           }
           setActiveRuler(shape);
-          setRuler(null);
+          clearRuler();
         }}
-        onClear={() => setRuler(null)}
-        onDone={() => setActiveRuler(null)}
+        onClear={clearRuler}
+        onDone={() => {
+          setActiveRuler(null);
+          clearRuler();
+        }}
         onCylinderHeightChange={setCylinderHeightFt}
       />
       <button

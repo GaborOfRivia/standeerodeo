@@ -4,7 +4,9 @@ An Owlbear Rodeo extension that renders scene tokens as 3D standees over the map
 
 GMs can customize wall height, thickness, profile (solid, low, or palisade), and texture using Owlbear's image picker. Global defaults are stored on the scene; individual FOG PATH walls can override them. The 3D view also supports wall cutaway and wall outlines.
 
-Temporary area rulers can be selected independently as Cone, Line, Cube, Cylinder, Emanation, or Sphere. Drag on the map to set the size; measurements stay local to the 3D view and are not written to the Owlbear scene. Cube edges match the drag length, Line rulers are 5 ft wide, and Cylinders default to 10 ft high with an adjustable height.
+Temporary area rulers can be selected independently as Cone, Line, Cube, Cylinder, Emanation, or Sphere. Drag on the map to set the size; the measurements are not permanently written to the Owlbear scene. Cube edges match the drag length, Line rulers are 5 ft wide, and Cylinders default to 10 ft high with an adjustable height.
+
+The GM's active area ruler is shared live with players in the 3D extension and as a temporary outline on the Owlbear 2D map. Player outlines are clipped to their current vision area; the shared drawing is removed on Clear or Done and is not saved to the scene.
 
 The 3D view also has a per-user grid-strength slider, soft token contact shadows, and a Focus view action in the selected token panel.
 
