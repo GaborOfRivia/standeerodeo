@@ -1177,7 +1177,7 @@ export default function StandeeScene() {
       {ruler && (
         <details
           aria-label="Affected tokens"
-          className="group absolute bottom-[max(4.5rem,calc(env(safe-area-inset-bottom)+3.75rem))] left-[max(0.75rem,env(safe-area-inset-left))] z-20 flex max-w-[min(13rem,calc(100vw-1.5rem))] flex-col-reverse rounded-lg bg-card/90 text-xs shadow-md backdrop-blur"
+          className="group absolute bottom-[max(4.5rem,calc(env(safe-area-inset-bottom)+3.75rem))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 flex max-w-[min(calc(40vw-1rem),13rem)] flex-col-reverse rounded-lg bg-card/90 text-xs shadow-md backdrop-blur"
         >
           <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-3 whitespace-nowrap rounded-lg px-3 py-1.5 font-semibold [&::-webkit-details-marker]:hidden">
             <span>Affected: {affectedTokens.length}</span>
