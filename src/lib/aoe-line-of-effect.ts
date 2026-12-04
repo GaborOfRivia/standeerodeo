@@ -72,7 +72,7 @@ export function getTokenLineOfEffect(
   const originY = originHeightFt(measurement, tokens);
   const size = tokenSize(token);
   const radius = size / 2;
-  const targetY = Math.max(0, token.height) + (FEET_PER_CELL * size) / 2;
+  const targetY = token.height + (FEET_PER_CELL * size) / 2;
   const targets = [
     { x: token.x, z: token.z },
     { x: token.x, z: token.z - radius },
