@@ -3,6 +3,8 @@ import OBR, { obrReady } from "./obr-sdk";
 
 export const WALL_APPEARANCE_KEY = "standee/wall-appearance";
 export const WALL_DEFAULTS_KEY = "standee/wall-defaults";
+export const PHYSICAL_WALL_HEIGHT_KEY = "standee/physical-wall-height";
+export const DEFAULT_PHYSICAL_WALL_HEIGHT_FT = 10;
 
 export type WallProfile = "solid" | "low" | "palisade";
 
@@ -26,6 +28,13 @@ export const DEFAULT_WALL_APPEARANCE: WallAppearance = {
   thickness: 0.1,
   textureUrl: "",
 };
+
+export function parsePhysicalWallHeight(value: unknown): number {
+  const height = Number(value);
+  return Number.isFinite(height) && height >= 0 && height <= 30
+    ? height
+    : DEFAULT_PHYSICAL_WALL_HEIGHT_FT;
+}
 
 export function isWallProfile(value: unknown): value is WallProfile {
   return value === "solid" || value === "low" || value === "palisade";
@@ -89,6 +98,11 @@ async function requireGm(): Promise<void> {
 export async function saveDefaultWallAppearance(appearance: WallAppearance): Promise<void> {
   await requireGm();
   await OBR.scene.setMetadata({ [WALL_DEFAULTS_KEY]: parseWallAppearance(appearance) });
+}
+
+export async function savePhysicalWallHeight(heightFt: number): Promise<void> {
+  await requireGm();
+  await OBR.scene.setMetadata({ [PHYSICAL_WALL_HEIGHT_KEY]: parsePhysicalWallHeight(heightFt) });
 }
 
 export async function saveWallAppearanceOverride(
