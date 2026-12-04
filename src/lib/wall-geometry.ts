@@ -5,6 +5,8 @@ export type WallSegment = {
   name: string;
   start: [number, number];
   end: [number, number];
+  /** Closed Dynamic Fog doors stop at 85% of physical wall height for area effects. */
+  blockHeightRatio?: number;
 };
 
 type Point = [number, number];
@@ -192,7 +194,7 @@ function appendContourSegments(
   contourIndex: number,
   doorRanges: DoorRange[],
   dpi: number,
-  respectDoorState: boolean,
+  doorMode: "visual" | "blocking" | "effect",
 ): void {
   let travelled = 0;
   for (let i = 1; i < contour.length; i++) {
@@ -217,23 +219,26 @@ function appendContourSegments(
       const t1 = uniqueCuts[cut]!;
       if (t1 - t0 < 1e-8) continue;
       const midpointDistance = segmentStart + ((t0 + t1) / 2) * length;
-      const isDoorOpening = doorRanges.some(
-        (range) =>
-          midpointDistance >= range.start &&
-          midpointDistance <= range.end &&
-          (!respectDoorState || range.open),
+      const activeDoor = doorRanges.find(
+        (range) => midpointDistance >= range.start && midpointDistance <= range.end,
       );
-      if (isDoorOpening) continue;
+      if (activeDoor && (doorMode === "visual" || activeDoor.open)) continue;
       const start = transformPathPoint(interpolate(a, b, t0), item, dpi);
       const end = transformPathPoint(interpolate(a, b, t1), item, dpi);
-      output.push({ id: item.id, name: item.name || "Wall", start, end });
+      output.push({
+        id: item.id,
+        name: item.name || "Wall",
+        start,
+        end,
+        ...(doorMode === "effect" && activeDoor ? { blockHeightRatio: 0.85 } : {}),
+      });
     }
 
     travelled = segmentEnd;
   }
 }
 
-function buildFogSegments(items: Item[], rawDpi: number, respectDoorState: boolean): WallSegment[] {
+function buildFogSegments(items: Item[], rawDpi: number, doorMode: "visual" | "blocking" | "effect"): WallSegment[] {
   const dpi = Number.isFinite(rawDpi) && rawDpi > 0 ? rawDpi : 150;
   const segments: WallSegment[] = [];
 
@@ -246,7 +251,7 @@ function buildFogSegments(items: Item[], rawDpi: number, respectDoorState: boole
     contours.forEach((contour, index) => {
       const totalLength = contour.slice(1).reduce((sum, point, i) => sum + distance(contour[i]!, point), 0);
       const ranges = (doors.get(index) ?? []).filter((range) => range.start < totalLength && range.end > 0);
-      appendContourSegments(segments, item, contour, index, ranges, dpi, respectDoorState);
+      appendContourSegments(segments, item, contour, index, ranges, dpi, doorMode);
     });
   }
 
@@ -255,10 +260,15 @@ function buildFogSegments(items: Item[], rawDpi: number, respectDoorState: boole
 
 /** Converts FOG PATH items into wall segments, leaving all marked door ranges as gaps. */
 export function buildFogPathSegments(items: Item[], rawDpi: number): WallSegment[] {
-  return buildFogSegments(items, rawDpi, false);
+  return buildFogSegments(items, rawDpi, "visual");
 }
 
 /** Converts FOG PATH items into line-of-sight blockers; closed doors remain solid. */
 export function buildFogBlockingSegments(items: Item[], rawDpi: number): WallSegment[] {
-  return buildFogSegments(items, rawDpi, true);
+  return buildFogSegments(items, rawDpi, "blocking");
+}
+
+/** Converts FOG PATH items into area-effect blockers; open doors are gaps and closed doors block to 85% height. */
+export function buildFogLineOfEffectSegments(items: Item[], rawDpi: number): WallSegment[] {
+  return buildFogSegments(items, rawDpi, "effect");
 }
