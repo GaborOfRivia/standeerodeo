@@ -8,6 +8,7 @@ import { ErrorDetails } from "@/components/AppErrorBoundary";
 import { Button } from "@/components/ui/button";
 import RulerToolbar from "@/components/RulerToolbar";
 import TokenPanel from "@/components/TokenPanel";
+import ModelProp from "@/components/ModelProp";
 import WallCustomizationPanel from "@/components/WallCustomizationPanel";
 import MapPropDetectionPanel from "@/components/MapPropDetectionPanel";
 import { useSharedRuler } from "@/hooks/useSharedRuler";
@@ -1344,6 +1345,7 @@ export default function StandeeScene() {
       <Canvas className="touch-none select-none" camera={{ position: [0, 10, 10], fov: 45 }} onCreated={() => requestAnimationFrame(() => setReady(true))}>
         <color attach="background" args={["#e9e1cf"]} />
         <hemisphereLight args={["#fff8e7", "#8a7a5c", 1.2]} />
+        <ambientLight intensity={0.4} />
         <directionalLight position={[5, 10, 4]} intensity={1.4} />
         <mesh rotation-x={-Math.PI / 2} position={[gridCenterX, 0, gridCenterZ]}>
           <planeGeometry args={[grid.size, grid.size]} />
@@ -1389,7 +1391,7 @@ export default function StandeeScene() {
           />
         )}
         {isGm && showWallOutline && <WallOutline walls={walls} y={gridY + 0.002} />}
-        {visibleTokens.map((t) => (
+        {visibleTokens.filter((t) => !t.model).map((t) => (
           <Standee
             key={t.id}
             token={t}
@@ -1407,6 +1409,14 @@ export default function StandeeScene() {
             onSelect={setSelectedId}
           />
         ))}
+        {visibleTokens.map((token) => token.model ? (
+          <ModelProp key={token.id} token={token} model={token.model} floorY={shadowY}
+            interactive={activeRuler === null && mapPropPlacement === null} onSelect={setSelectedId}
+            affectedColor={ruler && affectedSet.has(token.id)
+              ? lineOfEffectStatuses.get(token.id)?.status === "blocked" ? "#9ca3af"
+                : lineOfEffectStatuses.get(token.id)?.status === "cover" ? "#eab308" : "#3b82f6"
+              : undefined} />
+        ) : null)}
         {isPlayerView && (
           <PlayerVisionMask grid={grid} polygons={visibilityPolygons} y={gridY + 0.001} />
         )}

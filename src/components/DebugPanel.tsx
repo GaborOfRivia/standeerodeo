@@ -11,6 +11,8 @@ import {
 import OBR, { obrReady } from "@/lib/obr-sdk";
 import { PORTRAIT_STATUS_LABELS } from "@/lib/scene-data";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
+import ModelDebugPanel from "@/components/ModelDebugPanel";
+import { getModelDiagnostics } from "@/lib/model-loader";
 import {
   formatTextureStatus,
   getTextureStatus,
@@ -181,6 +183,7 @@ export default function DebugPanel() {
         portraitLabel: PORTRAIT_STATUS_LABELS[t.portraitStatus],
         textureStatus: formatTextureStatus(getTextureStatus(t.url)),
       })),
+      models: getModelDiagnostics(),
       walls: {
         items: data.wallItemCount,
         segments: data.wallSegmentCount,
@@ -236,6 +239,7 @@ export default function DebugPanel() {
       </section>
 
       {error !== null && <div className="mb-6"><ErrorDetails error={error} /></div>}
+      <ModelDebugPanel anchors={data?.available ? data.tokens : []} />
       {data && !data.available && (
         <p className="text-muted-foreground">Owlbear Rodeo is not available. Open this as an extension inside Owlbear to see scene data.</p>
       )}

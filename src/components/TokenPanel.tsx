@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { PORTRAIT_STATUS_LABELS, type Token } from "@/lib/scene-data";
 import { chooseTokenPortrait, removeTokenPortrait, setTokenHeight } from "@/lib/token-editing";
+import ModelEditor from "@/components/ModelEditor";
 
 type BusyAction = "portrait" | "remove" | "height" | null;
 
@@ -112,6 +113,7 @@ export default function TokenPanel({
           </button>
         </div>
       </form>
+      {token.layer === "PROP" && <ModelEditor key={token.id} tokenId={token.id} model={token.model} canEdit={canEdit && busy === null} />}
       {status && <p role="status" className="mt-3 text-xs text-muted-foreground">{status}</p>}
       {error && <p role="alert" className="mt-3 text-xs text-destructive">{error}</p>}
     </section>
