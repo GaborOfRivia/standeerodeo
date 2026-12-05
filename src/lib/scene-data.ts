@@ -11,6 +11,7 @@ import {
   type WallAppearanceOverrides,
 } from "./wall-customization";
 import { MAP_PROPS_KEY, parseMapProps, type MapProp } from "./map-props";
+import { MODEL_KEY, parseModelConfig, type ModelConfig } from "./model-props";
 
 export type PortraitStatus = "portrait" | "image" | "video" | "placeholder";
 export type Token = {
@@ -30,9 +31,8 @@ export type Token = {
   textureUrl?: string;
   textureKind?: "image" | "video";
   portraitStatus: PortraitStatus;
-  model?: PropModel;
+  model?: ModelConfig;
 };
-export type PropModel = { file: string; rotationDeg: number; sizeFt: number; heightFt: number };
 export type MapFloor = {
   id: string;
   name: string;
@@ -127,7 +127,6 @@ const PALETTE = ["#c0392b", "#2e5aa8", "#3a7d44", "#8e44ad", "#d68910"];
 const TOKEN_LAYERS = new Set<Item["layer"]>(["CHARACTER", "MOUNT", "PROP"]);
 export const HEIGHT_KEY = "standee/height";
 export const PORTRAIT_KEY = "standee/portrait";
-export const MODEL_METADATA_KEY = "standee/model";
 const LEGACY_HEIGHT_KEY = "standee3d/height";
 export const FEET_PER_CELL = 5;
 export const DOORS_METADATA_KEY = "rodeo.owlbear.dynamic-fog/doors";
@@ -365,24 +364,6 @@ export function isTokenItem(item: Item): item is Image {
   return isImageItem(item) && TOKEN_LAYERS.has(item.layer);
 }
 
-function getPropModel(value: unknown): PropModel | undefined {
-  if (!isRecord(value)) return undefined;
-  const { file, rotationDeg, sizeFt, heightFt } = value;
-  if (
-    typeof file !== "string" ||
-    !/^\/models\/[^/\\]+\.(?:glb|gltf|obj)$/i.test(file) ||
-    typeof rotationDeg !== "number" ||
-    !Number.isFinite(rotationDeg) ||
-    typeof sizeFt !== "number" ||
-    !Number.isFinite(sizeFt) ||
-    sizeFt <= 0 ||
-    typeof heightFt !== "number" ||
-    !Number.isFinite(heightFt)
-  )
-    return undefined;
-  return { file, rotationDeg: ((rotationDeg % 360) + 360) % 360, sizeFt, heightFt };
-}
-
 function computeSceneGrid(tokens: Token[], maps: MapFloor[]): GridInfo {
   let minX = Infinity;
   let maxX = -Infinity;
@@ -437,29 +418,29 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
   const dpi = normalizeDpi(rawDpi);
   const imageItems = items.filter(isImageItem);
 
-  const tokens: Token[] = imageItems
-    .filter((i) => TOKEN_LAYERS.has(i.layer))
+  const tokens: Token[] = items
+    .filter((i) => (isImageItem(i) && TOKEN_LAYERS.has(i.layer)) || i.layer === "PROP")
     .map((i, idx) => {
       const rawHeight = i.metadata?.[HEIGHT_KEY] ?? i.metadata?.[LEGACY_HEIGHT_KEY] ?? 0;
       const h = Number(rawHeight);
-      const visionRangeCells =
-        i.layer === "CHARACTER" ? getDynamicFogVisionRange(i.metadata, dpi) : undefined;
-      const visibleLabel = typeof i.text?.plainText === "string" ? i.text.plainText.trim() : "";
-      const model = i.layer === "PROP" ? getPropModel(i.metadata?.[MODEL_METADATA_KEY]) : undefined;
+      const visionRangeCells = i.layer === "CHARACTER" ? getDynamicFogVisionRange(i.metadata, dpi) : undefined;
+      const image = isImageItem(i) ? i : undefined;
+      const visibleLabel = typeof image?.text?.plainText === "string" ? image.text.plainText.trim() : "";
+      const model = i.layer === "PROP" ? parseModelConfig(i.metadata?.[MODEL_KEY]) : undefined;
       return {
         id: i.id,
-        name: getTokenLabel(i),
+        name: image ? getTokenLabel(image) : i.name || "Prop",
         layer: i.layer,
+        ...(model ? { model } : {}),
         ...(visibleLabel ? { visibleLabel } : {}),
         x: i.position.x / dpi,
         z: i.position.y / dpi,
         height: Number.isFinite(h) ? h : 0,
-        sizeCells: getTokenSizeCells(i),
+        sizeCells: model ? model.sizeFt / FEET_PER_CELL : image ? getTokenSizeCells(image) : 1,
         color: PALETTE[idx % PALETTE.length] ?? "#888",
         visible: i.visible !== false,
         ...(visionRangeCells !== undefined ? { visionRangeCells } : {}),
-        ...getTokenArt(i),
-        ...(model ? { model } : {}),
+        ...(image ? getTokenArt(image) : { portraitStatus: "placeholder" as const }),
       };
     });
 

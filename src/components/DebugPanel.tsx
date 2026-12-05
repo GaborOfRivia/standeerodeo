@@ -10,8 +10,9 @@ import {
 } from "@/lib/obr-debug";
 import OBR, { obrReady } from "@/lib/obr-sdk";
 import { PORTRAIT_STATUS_LABELS } from "@/lib/scene-data";
-import { getModelDiagnostics, subscribeModelDiagnostics } from "@/lib/model-loader";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
+import ModelDebugPanel from "@/components/ModelDebugPanel";
+import { getModelDiagnostics } from "@/lib/model-loader";
 import {
   formatTextureStatus,
   getTextureStatus,
@@ -57,11 +58,6 @@ export default function DebugPanel() {
     subscribeMapDiagnostics,
     getMapDiagnostics,
     getMapDiagnostics,
-  );
-  const modelDiagnostics = useSyncExternalStore(
-    subscribeModelDiagnostics,
-    getModelDiagnostics,
-    getModelDiagnostics,
   );
 
   useEffect(() => subscribeTextureStatuses(() => setTextureVersion((v) => v + 1)), []);
@@ -203,7 +199,7 @@ export default function DebugPanel() {
         segments: data.wallSegmentCount,
         doorSamples: data.doorSamples,
       },
-      models: modelDiagnostics,
+      models: getModelDiagnostics(),
       items: data.relevant.slice(0, 50),
     };
     try {
@@ -284,54 +280,8 @@ export default function DebugPanel() {
         </ol>
       </section>
 
-      <section className="mb-6">
-        <h2 className="mb-2 font-semibold">3D models ({modelDiagnostics.length})</h2>
-        {modelDiagnostics.length === 0 ? (
-          <p className="text-muted-foreground">No models loaded.</p>
-        ) : (
-          <ul className="space-y-2">
-            {modelDiagnostics.map((model) => {
-              const tooManyTriangles = model.triangles > 30_000;
-              const tooLarge = (model.fileSizeBytes ?? 0) > 5 * 1024 * 1024;
-              const size =
-                model.fileSizeBytes === undefined
-                  ? "unknown"
-                  : `${(model.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB`;
-              return (
-                <li
-                  key={model.file}
-                  className="rounded-md border border-border bg-card p-2 font-mono text-xs break-all"
-                >
-                  <div>{model.file}</div>
-                  <div>
-                    status: {model.status} · triangles: {model.triangles.toLocaleString()} · file
-                    size: {size}
-                  </div>
-                  {model.error && <div className="text-destructive">error: {model.error}</div>}
-                  {(tooManyTriangles || tooLarge) && (
-                    <div className="text-amber-700 dark:text-amber-400">
-                      Warning:{" "}
-                      {[
-                        tooManyTriangles ? "more than 30,000 triangles" : "",
-                        tooLarge ? "file is larger than 5 MB" : "",
-                      ]
-                        .filter(Boolean)
-                        .join("; ")}
-                      .
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      {error !== null && (
-        <div className="mb-6">
-          <ErrorDetails error={error} />
-        </div>
-      )}
+      {error !== null && <div className="mb-6"><ErrorDetails error={error} /></div>}
+      <ModelDebugPanel anchors={data?.available ? data.tokens : []} />
       {data && !data.available && (
         <p className="text-muted-foreground">
           Owlbear Rodeo is not available. Open this as an extension inside Owlbear to see scene

@@ -5,3 +5,6 @@
 - [x] Add a tap-to-open GM-only portrait and height editor.
 - [x] Show token portrait status in the Debug tab and verify the flows.
 - [x] Add default-on shader wall cutaway and verify the midpoint, distance, height, and top-down rules.
+- [ ] Add model catalogue generation and GM-only PROP model editing.
+- [ ] Load, normalize, cache and release GLB/GLTF/OBJ props with fallback diagnostics.
+- [ ] Verify model rules, existing features and desktop/mobile rendering.

@@ -1,6 +1,7 @@
 import type { Image } from "@owlbear-rodeo/sdk";
 import OBR, { obrReady } from "./obr-sdk";
-import { HEIGHT_KEY, MODEL_METADATA_KEY, PORTRAIT_KEY, type PropModel } from "./scene-data";
+import { HEIGHT_KEY, PORTRAIT_KEY } from "./scene-data";
+import { MODEL_KEY, validateModelConfig, type ModelConfig } from "./model-props";
 
 async function requireGm(): Promise<void> {
   if (!OBR.isAvailable) throw new Error("Token editing is only available inside Owlbear Rodeo.");
@@ -41,46 +42,23 @@ export async function setTokenHeight(tokenId: string, height: number): Promise<v
   });
 }
 
-async function updatePropModel(
-  tokenId: string,
-  update: (metadata: Image["metadata"]) => void,
-): Promise<void> {
+export async function setTokenModel(tokenId: string, config: ModelConfig): Promise<void> {
+  validateModelConfig(config);
   await requireGm();
-  const item = (await OBR.scene.items.getItems()).find((candidate) => candidate.id === tokenId);
-  if (!item || item.type !== "IMAGE" || item.layer !== "PROP") {
-    throw new Error("3D models can only be assigned to image items on the PROP layer.");
-  }
-  await OBR.scene.items.updateItems<Image>([tokenId], (items) => {
-    for (const prop of items) update(prop.metadata);
+  await OBR.scene.items.updateItems([tokenId], (items) => {
+    for (const item of items) {
+      if (item.layer !== "PROP") throw new Error("Models can only be assigned to PROP items.");
+      item.metadata[MODEL_KEY] = { ...config };
+    }
   });
 }
 
-export async function setPropModel(tokenId: string, model: PropModel): Promise<void> {
-  if (!/^\/models\/[^/\\]+\.(?:glb|gltf|obj)$/i.test(model.file)) {
-    throw new Error("Choose a model file from the model list.");
-  }
-  if (
-    !Number.isFinite(model.rotationDeg) ||
-    !Number.isFinite(model.sizeFt) ||
-    model.sizeFt <= 0 ||
-    !Number.isFinite(model.heightFt)
-  ) {
-    throw new Error(
-      "Rotation, size, and height offset must be valid numbers; size must be greater than zero.",
-    );
-  }
-  await updatePropModel(tokenId, (metadata) => {
-    metadata[MODEL_METADATA_KEY] = {
-      file: model.file,
-      rotationDeg: ((model.rotationDeg % 360) + 360) % 360,
-      sizeFt: model.sizeFt,
-      heightFt: model.heightFt,
-    };
-  });
-}
-
-export async function removePropModel(tokenId: string): Promise<void> {
-  await updatePropModel(tokenId, (metadata) => {
-    delete metadata[MODEL_METADATA_KEY];
+export async function removeTokenModel(tokenId: string): Promise<void> {
+  await requireGm();
+  await OBR.scene.items.updateItems([tokenId], (items) => {
+    for (const item of items) {
+      if (item.layer !== "PROP") throw new Error("Models can only be assigned to PROP items.");
+      delete item.metadata[MODEL_KEY];
+    }
   });
 }

@@ -1,6 +1,7 @@
 // Read-only Owlbear inspection: only get* calls, never add/update/delete.
 import type { Image, Item, Path } from "@owlbear-rodeo/sdk";
 import OBR, { obrReady } from "./obr-sdk";
+import type { ModelConfig } from "./model-props";
 import {
   buildSceneFromItems,
   DOORS_METADATA_KEY,
@@ -105,6 +106,7 @@ export type DebugTokenItem = {
   z: number;
   height: number;
   portraitStatus: PortraitStatus;
+  model?: ModelConfig;
 };
 
 export type DebugDoorSample = {
@@ -279,6 +281,7 @@ export async function loadDebugData(options?: {
         z: t.z,
         height: t.height,
         portraitStatus,
+        ...(t.model ? { model: t.model } : {}),
       };
     });
 

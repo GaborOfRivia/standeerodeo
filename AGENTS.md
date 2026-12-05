@@ -37,3 +37,5 @@ use the editor.
 - Keep a React error boundary around the app and scene content, with shared plain-text diagnostics for router and Owlbear failures, because router boundaries can otherwise hide render errors.
 - Wall cutaway uses a merged mesh with segment-midpoint attributes and smoothed shader uniforms; only scene-item changes rebuild geometry, to keep orbiting inexpensive on phones.
 - Area-of-effect targeting lives in src/lib/aoe-targets.ts (pure, feet-based, tokens as vertical cylinders); the ruler preview geometry must match its 5e shapes so rings agree with what is drawn.
+- PROP model metadata is parsed in model-props.ts; model-loader.ts owns lazy file-keyed, reference-counted resources and immutable cloned normalization, so repeated anchors share resources and final removal releases them.
+- The prebuild model index scanner preserves known catalogue sizes and discovers GLB/GLTF/OBJ files under public/models without Vite configuration changes.
