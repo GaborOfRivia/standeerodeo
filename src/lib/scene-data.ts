@@ -25,6 +25,7 @@ export type Token = {
   height: number;
   /** Footprint in grid cells (1 = one 5-ft square). */
   sizeCells?: number;
+  standeeScale?: number;
   color: string;
   visible?: boolean;
   visionRangeCells?: number;
@@ -127,6 +128,9 @@ const PALETTE = ["#c0392b", "#2e5aa8", "#3a7d44", "#8e44ad", "#d68910"];
 const TOKEN_LAYERS = new Set<Item["layer"]>(["CHARACTER", "MOUNT", "PROP"]);
 export const HEIGHT_KEY = "standee/height";
 export const PORTRAIT_KEY = "standee/portrait";
+export const STANDEE_SCALE_KEY = "standee/scale";
+export const MIN_STANDEE_SCALE = 0.5;
+export const MAX_STANDEE_SCALE = 2;
 const LEGACY_HEIGHT_KEY = "standee3d/height";
 export const FEET_PER_CELL = 5;
 export const DOORS_METADATA_KEY = "rodeo.owlbear.dynamic-fog/doors";
@@ -423,10 +427,20 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
     .map((i, idx) => {
       const rawHeight = i.metadata?.[HEIGHT_KEY] ?? i.metadata?.[LEGACY_HEIGHT_KEY] ?? 0;
       const h = Number(rawHeight);
-      const visionRangeCells = i.layer === "CHARACTER" ? getDynamicFogVisionRange(i.metadata, dpi) : undefined;
+      const visionRangeCells =
+        i.layer === "CHARACTER" ? getDynamicFogVisionRange(i.metadata, dpi) : undefined;
       const image = isImageItem(i) ? i : undefined;
-      const visibleLabel = typeof image?.text?.plainText === "string" ? image.text.plainText.trim() : "";
+      const visibleLabel =
+        typeof image?.text?.plainText === "string" ? image.text.plainText.trim() : "";
       const model = i.layer === "PROP" ? parseModelConfig(i.metadata?.[MODEL_KEY]) : undefined;
+      const rawStandeeScale = i.metadata?.[STANDEE_SCALE_KEY];
+      const standeeScale =
+        typeof rawStandeeScale === "number" &&
+        Number.isFinite(rawStandeeScale) &&
+        rawStandeeScale >= MIN_STANDEE_SCALE &&
+        rawStandeeScale <= MAX_STANDEE_SCALE
+          ? rawStandeeScale
+          : undefined;
       return {
         id: i.id,
         name: image ? getTokenLabel(image) : i.name || "Prop",
@@ -437,6 +451,7 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
         z: i.position.y / dpi,
         height: Number.isFinite(h) ? h : 0,
         sizeCells: model ? model.sizeFt / FEET_PER_CELL : image ? getTokenSizeCells(image) : 1,
+        ...(standeeScale !== undefined ? { standeeScale } : {}),
         color: PALETTE[idx % PALETTE.length] ?? "#888",
         visible: i.visible !== false,
         ...(visionRangeCells !== undefined ? { visionRangeCells } : {}),

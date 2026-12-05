@@ -226,7 +226,9 @@ function Standee({
 }) {
   const { texture, aspect } = useCardTexture(token);
   const ringRadius = (token.sizeCells && token.sizeCells > 0 ? token.sizeCells : 1) / 2;
-  const w = STANDEE_H * aspect;
+  const standeeScale = token.standeeScale ?? 1;
+  const standeeHeight = STANDEE_H * standeeScale;
+  const w = STANDEE_H * aspect * standeeScale;
   const elevation = token.height / FEET_PER_CELL;
   const card = useRef<THREE.Group>(null);
   // Turn only the card around Y toward the camera; keep the last angle when looking straight down.
@@ -295,9 +297,9 @@ function Standee({
           gapSize={0.08}
         />
       )}
-      <group ref={card} position-y={elevation + STANDEE_H / 2}>
+      <group ref={card} position-y={elevation + standeeHeight / 2}>
         <mesh>
-          <planeGeometry args={[w, STANDEE_H]} />
+          <planeGeometry args={[w, standeeHeight]} />
           <meshStandardMaterial
             key={texture.uuid}
             map={texture}
@@ -312,10 +314,10 @@ function Standee({
         </mesh>
         {token.height > 0 && (
           <Text
-            position={[0, STANDEE_H / 2 + 0.2, 0]}
-            fontSize={0.22}
+            position={[0, standeeHeight / 2 + 0.2 * standeeScale, 0]}
+            fontSize={0.22 * standeeScale}
             color="#2b2118"
-            outlineWidth={0.02}
+            outlineWidth={0.02 * standeeScale}
             outlineColor="#f4ead5"
           >
             {`${token.height} ft`}
@@ -1511,7 +1513,11 @@ export default function StandeeScene() {
   const focusToken = useCallback((token: Token) => {
     setFocusRequest({
       sequence: ++focusSequence.current,
-      target: [token.x, token.height / FEET_PER_CELL + STANDEE_H / 2, token.z],
+      target: [
+        token.x,
+        token.height / FEET_PER_CELL + (STANDEE_H * (token.standeeScale ?? 1)) / 2,
+        token.z,
+      ],
     });
   }, []);
   const chipLabel =
@@ -1583,32 +1589,57 @@ export default function StandeeScene() {
           />
         )}
         {isGm && showWallOutline && <WallOutline walls={walls} y={gridY + 0.002} />}
-        {visibleTokens.filter((t) => !t.model).map((t) => (
-          <Standee
-            key={t.id}
-            token={t}
-            shadowY={shadowY}
-            contactShadow={contactShadow}
-            interactive={activeRuler === null}
-            affectedColor={ruler && affectedSet.has(t.id)
-              ? lineOfEffectStatuses.get(t.id)?.status === "blocked" ? "#9ca3af"
-                : lineOfEffectStatuses.get(t.id)?.status === "cover" ? "#eab308" : "#3b82f6"
-              : undefined}
-            affectedLabel={ruler && affectedSet.has(t.id)
-              ? lineOfEffectStatuses.get(t.id)?.status === "cover" ? "cover"
-                : lineOfEffectStatuses.get(t.id)?.status === "blocked" ? "blocked" : undefined
-              : undefined}
-            onSelect={setSelectedId}
-          />
-        ))}
-        {visibleTokens.map((token) => token.model ? (
-          <ModelProp key={token.id} token={token} model={token.model} floorY={shadowY}
-            interactive={activeRuler === null && mapPropPlacement === null} onSelect={setSelectedId}
-            affectedColor={ruler && affectedSet.has(token.id)
-              ? lineOfEffectStatuses.get(token.id)?.status === "blocked" ? "#9ca3af"
-                : lineOfEffectStatuses.get(token.id)?.status === "cover" ? "#eab308" : "#3b82f6"
-              : undefined} />
-        ) : null)}
+        {visibleTokens
+          .filter((t) => !t.model)
+          .map((t) => (
+            <Standee
+              key={t.id}
+              token={t}
+              shadowY={shadowY}
+              contactShadow={contactShadow}
+              interactive={activeRuler === null}
+              affectedColor={
+                ruler && affectedSet.has(t.id)
+                  ? lineOfEffectStatuses.get(t.id)?.status === "blocked"
+                    ? "#9ca3af"
+                    : lineOfEffectStatuses.get(t.id)?.status === "cover"
+                      ? "#eab308"
+                      : "#3b82f6"
+                  : undefined
+              }
+              affectedLabel={
+                ruler && affectedSet.has(t.id)
+                  ? lineOfEffectStatuses.get(t.id)?.status === "cover"
+                    ? "cover"
+                    : lineOfEffectStatuses.get(t.id)?.status === "blocked"
+                      ? "blocked"
+                      : undefined
+                  : undefined
+              }
+              onSelect={setSelectedId}
+            />
+          ))}
+        {visibleTokens.map((token) =>
+          token.model ? (
+            <ModelProp
+              key={token.id}
+              token={token}
+              model={token.model}
+              floorY={shadowY}
+              interactive={activeRuler === null && mapPropPlacement === null}
+              onSelect={setSelectedId}
+              affectedColor={
+                ruler && affectedSet.has(token.id)
+                  ? lineOfEffectStatuses.get(token.id)?.status === "blocked"
+                    ? "#9ca3af"
+                    : lineOfEffectStatuses.get(token.id)?.status === "cover"
+                      ? "#eab308"
+                      : "#3b82f6"
+                  : undefined
+              }
+            />
+          ) : null,
+        )}
         {isPlayerView && (
           <PlayerVisionMask grid={grid} polygons={visibilityPolygons} y={gridY + 0.001} />
         )}

@@ -1,6 +1,12 @@
 import type { Image } from "@owlbear-rodeo/sdk";
 import OBR, { obrReady } from "./obr-sdk";
-import { HEIGHT_KEY, PORTRAIT_KEY } from "./scene-data";
+import {
+  HEIGHT_KEY,
+  MAX_STANDEE_SCALE,
+  MIN_STANDEE_SCALE,
+  PORTRAIT_KEY,
+  STANDEE_SCALE_KEY,
+} from "./scene-data";
 import { MODEL_KEY, validateModelConfig, type ModelConfig } from "./model-props";
 
 async function requireGm(): Promise<void> {
@@ -39,6 +45,23 @@ export async function setTokenHeight(tokenId: string, height: number): Promise<v
     throw new Error("Height must be a non-negative number of feet.");
   await updateToken(tokenId, (item) => {
     item.metadata[HEIGHT_KEY] = height;
+  });
+}
+
+export async function setTokenStandeeScale(tokenId: string, scale: number): Promise<void> {
+  if (!Number.isFinite(scale) || scale < MIN_STANDEE_SCALE || scale > MAX_STANDEE_SCALE) {
+    throw new Error(
+      `Standee size must be between ${MIN_STANDEE_SCALE * 100}% and ${MAX_STANDEE_SCALE * 100}%.`,
+    );
+  }
+  await requireGm();
+  await OBR.scene.items.updateItems([tokenId], (items) => {
+    for (const item of items) {
+      if (!["CHARACTER", "MOUNT", "PROP"].includes(item.layer)) {
+        throw new Error("Standee size can only be changed for CHARACTER, MOUNT, or PROP items.");
+      }
+      item.metadata[STANDEE_SCALE_KEY] = scale;
+    }
   });
 }
 

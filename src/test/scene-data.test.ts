@@ -173,7 +173,7 @@ describe("scene-data", () => {
         layer: "CHARACTER",
         name: "Fighter",
         position: { x: 300, y: 150 },
-        metadata: { "standee/height": 15 },
+        metadata: { "standee/height": 15, "standee/scale": 1.5 },
       }),
       makeImageItem({
         id: "mount-1",
@@ -208,6 +208,8 @@ describe("scene-data", () => {
       x: 2,
       z: 1,
       height: 15,
+      standeeScale: 1.5,
+      sizeCells: 1,
       textureUrl: "https://example.com/hero.png",
       textureKind: "image",
       portraitStatus: "image",
