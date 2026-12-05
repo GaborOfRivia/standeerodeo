@@ -8,6 +8,7 @@ import { ErrorDetails } from "@/components/AppErrorBoundary";
 import { Button } from "@/components/ui/button";
 import RulerToolbar from "@/components/RulerToolbar";
 import TokenPanel from "@/components/TokenPanel";
+import ModelProp from "@/components/ModelProp";
 import WallCustomizationPanel from "@/components/WallCustomizationPanel";
 import MapPropDetectionPanel from "@/components/MapPropDetectionPanel";
 import { useSharedRuler } from "@/hooks/useSharedRuler";
@@ -247,13 +248,24 @@ function Standee({
       {contactShadow && (
         <mesh rotation-x={-Math.PI / 2} position-y={shadowY} scale={[1.25, 0.8, 1]}>
           <circleGeometry args={[0.45, 32]} />
-          <meshBasicMaterial map={contactShadow} transparent depthWrite={false} toneMapped={false} />
+          <meshBasicMaterial
+            map={contactShadow}
+            transparent
+            depthWrite={false}
+            toneMapped={false}
+          />
         </mesh>
       )}
       {affectedColor && (
         <mesh rotation-x={-Math.PI / 2} position-y={shadowY + 0.004} renderOrder={12}>
           <ringGeometry args={[ringRadius * 0.82, ringRadius, 40]} />
-          <meshBasicMaterial color={affectedColor} transparent opacity={0.9} depthWrite={false} toneMapped={false} />
+          <meshBasicMaterial
+            color={affectedColor}
+            transparent
+            opacity={0.9}
+            depthWrite={false}
+            toneMapped={false}
+          />
         </mesh>
       )}
       {affectedLabel && (
@@ -270,14 +282,42 @@ function Standee({
           {affectedLabel}
         </Text>
       )}
-      {token.height > 0 && <Line points={[[0, shadowY, 0], [0, elevation, 0]]} color="#2b2118" lineWidth={1.5} dashed dashSize={0.15} gapSize={0.08} />}
+      {token.height > 0 && (
+        <Line
+          points={[
+            [0, shadowY, 0],
+            [0, elevation, 0],
+          ]}
+          color="#2b2118"
+          lineWidth={1.5}
+          dashed
+          dashSize={0.15}
+          gapSize={0.08}
+        />
+      )}
       <group ref={card} position-y={elevation + STANDEE_H / 2}>
         <mesh>
           <planeGeometry args={[w, STANDEE_H]} />
-          <meshStandardMaterial key={texture.uuid} map={texture} transparent alphaTest={0.1} side={THREE.DoubleSide} roughness={0.9} />
+          <meshStandardMaterial
+            key={texture.uuid}
+            map={texture}
+            emissive="#ffffff"
+            emissiveMap={texture}
+            emissiveIntensity={0.2}
+            transparent
+            alphaTest={0.1}
+            side={THREE.DoubleSide}
+            roughness={0.9}
+          />
         </mesh>
         {token.height > 0 && (
-          <Text position={[0, STANDEE_H / 2 + 0.2, 0]} fontSize={0.22} color="#2b2118" outlineWidth={0.02} outlineColor="#f4ead5">
+          <Text
+            position={[0, STANDEE_H / 2 + 0.2, 0]}
+            fontSize={0.22}
+            color="#2b2118"
+            outlineWidth={0.02}
+            outlineColor="#f4ead5"
+          >
             {`${token.height} ft`}
           </Text>
         )}
@@ -310,7 +350,7 @@ function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
     return footprintShape ? new THREE.ShapeGeometry(footprintShape) : null;
   }, [footprintShape]);
   const footprintOutline = useMemo(
-    () => footprintGeometry ? new THREE.EdgesGeometry(footprintGeometry) : null,
+    () => (footprintGeometry ? new THREE.EdgesGeometry(footprintGeometry) : null),
     [footprintGeometry],
   );
   const volumeGeometry = useMemo(() => {
@@ -323,7 +363,14 @@ function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
       });
     }
     if (layout.shape === "cylinder") {
-      return new THREE.CylinderGeometry(layout.radiusCells, layout.radiusCells, layout.heightCells, 32, 1, true);
+      return new THREE.CylinderGeometry(
+        layout.radiusCells,
+        layout.radiusCells,
+        layout.heightCells,
+        32,
+        1,
+        true,
+      );
     }
     if (layout.shape === "sphere" || layout.shape === "emanation") {
       return new THREE.SphereGeometry(layout.radiusCells, 24, 16);
@@ -331,16 +378,19 @@ function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
     return null;
   }, [footprintShape, layout]);
   const volumeOutline = useMemo(
-    () => volumeGeometry ? new THREE.EdgesGeometry(volumeGeometry, 1) : null,
+    () => (volumeGeometry ? new THREE.EdgesGeometry(volumeGeometry, 1) : null),
     [volumeGeometry],
   );
 
-  useEffect(() => () => {
-    footprintGeometry?.dispose();
-    footprintOutline?.dispose();
-    volumeGeometry?.dispose();
-    volumeOutline?.dispose();
-  }, [footprintGeometry, footprintOutline, volumeGeometry, volumeOutline]);
+  useEffect(
+    () => () => {
+      footprintGeometry?.dispose();
+      footprintOutline?.dispose();
+      volumeGeometry?.dispose();
+      volumeOutline?.dispose();
+    },
+    [footprintGeometry, footprintOutline, volumeGeometry, volumeOutline],
+  );
 
   if (!layout) return null;
   const color = RULER_COLORS[layout.shape];
@@ -348,13 +398,25 @@ function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
   const isSphere = layout.shape === "sphere";
   const isEmanation = layout.shape === "emanation";
   const isCylinder = layout.shape === "cylinder";
-  const volumeCenterY = isCube ? 0 : isCylinder ? layout.heightCells / 2 : isSphere ? 0 : layout.radiusCells;
+  const volumeCenterY = isCube
+    ? 0
+    : isCylinder
+      ? layout.heightCells / 2
+      : isSphere
+        ? 0
+        : layout.radiusCells;
 
   return (
     <group position={[measurement.start.x, 0.02, measurement.start.z]} renderOrder={10}>
       {footprintGeometry && !isCube && (
         <mesh geometry={footprintGeometry} rotation-x={-Math.PI / 2} renderOrder={10}>
-          <meshBasicMaterial color={color} transparent opacity={0.22} depthWrite={false} side={THREE.DoubleSide} />
+          <meshBasicMaterial
+            color={color}
+            transparent
+            opacity={0.22}
+            depthWrite={false}
+            side={THREE.DoubleSide}
+          />
         </mesh>
       )}
       {footprintOutline && !isCube && (
@@ -386,7 +448,12 @@ function RulerPreview({ measurement }: { measurement: RulerMeasurement }) {
           rotation-x={isCube ? -Math.PI / 2 : 0}
           renderOrder={11}
         >
-          <lineBasicMaterial color={color} transparent opacity={isSphere || isCylinder ? 0.8 : 0} depthTest={false} />
+          <lineBasicMaterial
+            color={color}
+            transparent
+            opacity={isSphere || isCylinder ? 0.8 : 0}
+            depthTest={false}
+          />
         </lineSegments>
       )}
       {isEmanation && (
@@ -447,9 +514,7 @@ function RulerSurface({
   return (
     <>
       {ruler && (
-        <RulerPreview
-          measurement={preserveRulerHeight ? ruler : { ...ruler, cylinderHeightFt }}
-        />
+        <RulerPreview measurement={preserveRulerHeight ? ruler : { ...ruler, cylinderHeightFt }} />
       )}
       {activeShape && (
         <mesh
@@ -460,7 +525,11 @@ function RulerSurface({
             drawing.current = true;
             dragStart.current = { x: event.point.x, z: event.point.z };
             const target = event.target;
-            if (target && "setPointerCapture" in target && typeof target.setPointerCapture === "function") {
+            if (
+              target &&
+              "setPointerCapture" in target &&
+              typeof target.setPointerCapture === "function"
+            ) {
               target.setPointerCapture(event.pointerId);
             }
             updateAt(event);
@@ -477,7 +546,11 @@ function RulerSurface({
             drawing.current = false;
             dragStart.current = null;
             const target = event.target;
-            if (target && "releasePointerCapture" in target && typeof target.releasePointerCapture === "function") {
+            if (
+              target &&
+              "releasePointerCapture" in target &&
+              typeof target.releasePointerCapture === "function"
+            ) {
               target.releasePointerCapture(event.pointerId);
             }
           }}
@@ -485,7 +558,11 @@ function RulerSurface({
             drawing.current = false;
             dragStart.current = null;
             const target = event.target;
-            if (target && "releasePointerCapture" in target && typeof target.releasePointerCapture === "function") {
+            if (
+              target &&
+              "releasePointerCapture" in target &&
+              typeof target.releasePointerCapture === "function"
+            ) {
               target.releasePointerCapture(event.pointerId);
             }
           }}
@@ -548,7 +625,13 @@ function PlayerVisionMask({
       renderOrder={100}
     >
       <planeGeometry args={[grid.size, grid.size]} />
-      <meshBasicMaterial map={texture} transparent depthWrite={false} depthTest={false} toneMapped={false} />
+      <meshBasicMaterial
+        map={texture}
+        transparent
+        depthWrite={false}
+        depthTest={false}
+        toneMapped={false}
+      />
     </mesh>
   );
 }
@@ -567,7 +650,8 @@ function MapFloorPlane({ map, y, order }: { map: MapFloor; y: number; order: num
       loaded: false,
       material: MAP_MATERIAL,
       error: "",
-      naturalSize: map.imageWidth && map.imageHeight ? `${map.imageWidth} x ${map.imageHeight}` : "—",
+      naturalSize:
+        map.imageWidth && map.imageHeight ? `${map.imageWidth} x ${map.imageHeight}` : "—",
       textureSize: "—",
     });
     setTexture((prev) => {
@@ -647,7 +731,12 @@ function MapFloorPlane({ map, y, order }: { map: MapFloor; y: number; order: num
             polygonOffsetFactor={-1}
           />
         ) : (
-          <meshBasicMaterial key="plain" color="#cfc3a6" toneMapped={false} side={THREE.DoubleSide} />
+          <meshBasicMaterial
+            key="plain"
+            color="#cfc3a6"
+            toneMapped={false}
+            side={THREE.DoubleSide}
+          />
         )}
       </mesh>
     </group>
@@ -679,7 +768,9 @@ function CameraRig({
   useEffect(() => {
     const c = controls.current;
     if (!c) return;
-    const stop = () => { animating.current = false; };
+    const stop = () => {
+      animating.current = false;
+    };
     c.addEventListener("start", stop);
     return () => c.removeEventListener("start", stop);
   }, [controls]);
@@ -687,8 +778,9 @@ function CameraRig({
   useEffect(() => {
     const currentTarget = controls.current?.target ?? desiredTarget.current;
     const sourceChanged = source !== lastSource.current;
-    const centerChanged = !lastFocusCenter.current
-      || focusCenter.some((coordinate, index) => coordinate !== lastFocusCenter.current?.[index]);
+    const centerChanged =
+      !lastFocusCenter.current ||
+      focusCenter.some((coordinate, index) => coordinate !== lastFocusCenter.current?.[index]);
     if (focusRequest && focusRequest.sequence !== lastFocusSequence.current) {
       lastFocusSequence.current = focusRequest.sequence;
       desiredTarget.current.set(...focusRequest.target);
@@ -724,14 +816,23 @@ function CameraRig({
   return null;
 }
 
-function WallMesh({ walls, appearance, cutaway, controls, onTextureError }: {
+function WallMesh({
+  walls,
+  appearance,
+  cutaway,
+  controls,
+  onTextureError,
+}: {
   walls: WallSegment[];
   appearance: WallAppearance;
   cutaway: boolean;
   controls: React.RefObject<OrbitImpl | null>;
   onTextureError: (url: string, reason: string) => void;
 }) {
-  const [loadedTexture, setLoadedTexture] = useState<{ url: string; texture: THREE.Texture } | null>(null);
+  const [loadedTexture, setLoadedTexture] = useState<{
+    url: string;
+    texture: THREE.Texture;
+  } | null>(null);
   const texture = loadedTexture?.url === appearance.textureUrl ? loadedTexture.texture : null;
   const profileHeightRatio = appearance.profile === "low" ? 0.5 : 1;
   const actualHeightFt = appearance.heightFt * profileHeightRatio;
@@ -765,24 +866,38 @@ function WallMesh({ walls, appearance, cutaway, controls, onTextureError }: {
     };
   }, [appearance.textureUrl, onTextureError]);
 
-  const uniforms = useMemo(() => ({
-    cutawayTarget: { value: new THREE.Vector2() },
-    cutawayDirection: { value: new THREE.Vector2() },
-    cutawayAmount: { value: 0 },
-    cutawayHeightRatio: { value: 1 },
-  }), []);
+  const uniforms = useMemo(
+    () => ({
+      cutawayTarget: { value: new THREE.Vector2() },
+      cutawayDirection: { value: new THREE.Vector2() },
+      cutawayAmount: { value: 0 },
+      cutawayHeightRatio: { value: 1 },
+    }),
+    [],
+  );
   const material = useMemo(() => {
-    const mat = new THREE.MeshStandardMaterial({ color: texture ? "#ffffff" : "#8f7e6a", map: texture, roughness: 0.85 });
+    const mat = new THREE.MeshStandardMaterial({
+      color: texture ? "#ffffff" : "#8f7e6a",
+      map: texture,
+      roughness: 0.85,
+    });
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = shader.vertexShader.replace("#include <common>", `
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `
         #include <common>
         attribute vec2 segmentMidpoint;
         uniform vec2 cutawayTarget;
         uniform vec2 cutawayDirection;
         uniform float cutawayAmount;
         uniform float cutawayHeightRatio;
-      `).replace("#include <begin_vertex>", `
+      `,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `
         #include <begin_vertex>
         vec2 fromTarget = segmentMidpoint - cutawayTarget;
         float distanceToTarget = length(fromTarget);
@@ -790,7 +905,8 @@ function WallMesh({ walls, appearance, cutaway, controls, onTextureError }: {
         float nearSide = smoothstep(${WALL_CUTAWAY.dotStart}, ${WALL_CUTAWAY.dotFull}, facing)
           * (1.0 - smoothstep(${WALL_CUTAWAY.distanceFull}.0, ${WALL_CUTAWAY.distanceEnd}.0, distanceToTarget));
         transformed.y *= mix(1.0, cutawayHeightRatio, nearSide * cutawayAmount);
-      `);
+      `,
+        );
     };
     mat.customProgramCacheKey = () => "wall-cutaway-v1";
     return mat;
@@ -807,16 +923,21 @@ function WallMesh({ walls, appearance, cutaway, controls, onTextureError }: {
     const blend = cutawayBlend(delta);
     uniforms.cutawayTarget.value.set(target.x, target.z);
     if (horizontal > 0.0001) {
-      uniforms.cutawayDirection.value.x += (dx / horizontal - uniforms.cutawayDirection.value.x) * blend;
-      uniforms.cutawayDirection.value.y += (dz / horizontal - uniforms.cutawayDirection.value.y) * blend;
+      uniforms.cutawayDirection.value.x +=
+        (dx / horizontal - uniforms.cutawayDirection.value.x) * blend;
+      uniforms.cutawayDirection.value.y +=
+        (dz / horizontal - uniforms.cutawayDirection.value.y) * blend;
     }
-    const amount = cutaway ? smoothCutaway(
-      WALL_CUTAWAY.horizontalStart, WALL_CUTAWAY.horizontalFull, horizontal / Math.max(distance, 0.0001),
-    ) : 0;
+    const amount = cutaway
+      ? smoothCutaway(
+          WALL_CUTAWAY.horizontalStart,
+          WALL_CUTAWAY.horizontalFull,
+          horizontal / Math.max(distance, 0.0001),
+        )
+      : 0;
     uniforms.cutawayAmount.value += (amount - uniforms.cutawayAmount.value) * blend;
-    uniforms.cutawayHeightRatio.value = actualHeightFt > 0
-      ? Math.min(actualHeightFt, WALL_CUTAWAY.heightFt) / actualHeightFt
-      : 1;
+    uniforms.cutawayHeightRatio.value =
+      actualHeightFt > 0 ? Math.min(actualHeightFt, WALL_CUTAWAY.heightFt) / actualHeightFt : 1;
   });
 
   const geometry = useMemo(() => {
@@ -879,7 +1000,13 @@ function WallMesh({ walls, appearance, cutaway, controls, onTextureError }: {
   );
 }
 
-function WallsMesh({ walls, defaults, cutaway, controls, onTextureError }: {
+function WallsMesh({
+  walls,
+  defaults,
+  cutaway,
+  controls,
+  onTextureError,
+}: {
   walls: WallSegment[];
   defaults: WallAppearance;
   cutaway: boolean;
@@ -1127,7 +1254,9 @@ export default function StandeeScene() {
   const [topDown, setTopDown] = useState(false);
   const [ready, setReady] = useState(false);
   const [initializationError, setInitializationError] = useState<unknown>(null);
-  const [wallTextureError, setWallTextureError] = useState<{ url: string; reason: string } | null>(null);
+  const [wallTextureError, setWallTextureError] = useState<{ url: string; reason: string } | null>(
+    null,
+  );
   const controls = useRef<OrbitImpl | null>(null);
   const focusSequence = useRef(0);
   const contactShadow = useMemo(createContactShadowTexture, []);
@@ -1153,12 +1282,16 @@ export default function StandeeScene() {
 
   useEffect(() => {
     let active = true;
-    loadPlayerRole().then((nextRole) => {
-      if (active) setRole(nextRole);
-    }).catch((error: unknown) => {
-      if (active) setInitializationError(error);
-    });
-    return () => { active = false; };
+    loadPlayerRole()
+      .then((nextRole) => {
+        if (active) setRole(nextRole);
+      })
+      .catch((error: unknown) => {
+        if (active) setInitializationError(error);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -1166,31 +1299,38 @@ export default function StandeeScene() {
     let active = true;
     let stopMetadata = () => {};
     let stopReady = () => {};
-    void obrReady().then(() => {
-      if (!active) return;
-      const refreshDefaults = () => {
-        void OBR.scene.getMetadata().then((metadata) => {
+    void obrReady()
+      .then(() => {
+        if (!active) return;
+        const refreshDefaults = () => {
+          void OBR.scene
+            .getMetadata()
+            .then((metadata) => {
+              if (active) {
+                setWallAppearance(parseWallAppearance(metadata[WALL_DEFAULTS_KEY]));
+                setPhysicalWallHeightFt(
+                  parsePhysicalWallHeight(metadata[PHYSICAL_WALL_HEIGHT_KEY]),
+                );
+              }
+            })
+            .catch((error: unknown) => {
+              if (active) setInitializationError(error);
+            });
+        };
+        stopMetadata = OBR.scene.onMetadataChange((metadata) => {
           if (active) {
             setWallAppearance(parseWallAppearance(metadata[WALL_DEFAULTS_KEY]));
             setPhysicalWallHeightFt(parsePhysicalWallHeight(metadata[PHYSICAL_WALL_HEIGHT_KEY]));
           }
-        }).catch((error: unknown) => {
-          if (active) setInitializationError(error);
         });
-      };
-      stopMetadata = OBR.scene.onMetadataChange((metadata) => {
-        if (active) {
-          setWallAppearance(parseWallAppearance(metadata[WALL_DEFAULTS_KEY]));
-          setPhysicalWallHeightFt(parsePhysicalWallHeight(metadata[PHYSICAL_WALL_HEIGHT_KEY]));
-        }
+        stopReady = OBR.scene.onReadyChange((ready) => {
+          if (active && ready) refreshDefaults();
+        });
+        refreshDefaults();
+      })
+      .catch((error: unknown) => {
+        if (active) setInitializationError(error);
       });
-      stopReady = OBR.scene.onReadyChange((ready) => {
-        if (active && ready) refreshDefaults();
-      });
-      refreshDefaults();
-    }).catch((error: unknown) => {
-      if (active) setInitializationError(error);
-    });
     return () => {
       active = false;
       stopMetadata();
@@ -1218,17 +1358,21 @@ export default function StandeeScene() {
     return buildVisibilityPolygons(sources, visionWalls);
   }, [isPlayerView, tokens, visionWalls]);
   const visibleTokens = useMemo(
-    () => isPlayerView
-      ? tokens.filter((token) => token.visible !== false && isPointVisible([token.x, token.z], visibilityPolygons))
-      : tokens,
+    () =>
+      isPlayerView
+        ? tokens.filter(
+            (token) =>
+              token.visible !== false && isPointVisible([token.x, token.z], visibilityPolygons),
+          )
+        : tokens,
     [isPlayerView, tokens, visibilityPolygons],
   );
   const visibleMaps = useMemo(
-    () => isPlayerView ? maps.filter((map) => map.visible !== false) : maps,
+    () => (isPlayerView ? maps.filter((map) => map.visible !== false) : maps),
     [isPlayerView, maps],
   );
   const visiblePlayerWalls = useMemo(
-    () => isPlayerView ? clipSegmentsToVisibility(visionWalls, visibilityPolygons) : [],
+    () => (isPlayerView ? clipSegmentsToVisibility(visionWalls, visibilityPolygons) : []),
     [isPlayerView, visionWalls, visibilityPolygons],
   );
   const { remoteRuler, syncError, publishRuler } = useSharedRuler({
@@ -1237,50 +1381,64 @@ export default function StandeeScene() {
     ruler,
     visionPolygons: visibilityPolygons,
   });
-  const displayedRuler = isPlayerView ? ruler ?? remoteRuler : ruler;
+  const displayedRuler = isPlayerView ? (ruler ?? remoteRuler) : ruler;
   const isDisplayingRemoteRuler = isPlayerView && ruler === null && remoteRuler !== null;
-  const handleRulerChange = useCallback((measurement: RulerMeasurement) => {
-    setRuler(measurement);
-    publishRuler(measurement);
-  }, [publishRuler]);
+  const handleRulerChange = useCallback(
+    (measurement: RulerMeasurement) => {
+      setRuler(measurement);
+      publishRuler(measurement);
+    },
+    [publishRuler],
+  );
   const clearRuler = useCallback(() => {
     setRuler(null);
     publishRuler(null);
   }, [publishRuler]);
-  const handleMapPropPlacementChange = useCallback((config: MapPropPlacementConfig | null) => {
-    if (config) {
-      setActiveRuler(null);
-      clearRuler();
-    }
-    setMapPropPlacement(config);
-    setMapPropPlacementMessage("");
-    setMapPropPlacementError("");
-  }, [clearRuler]);
-  const handleManualMapPropPlace = useCallback(async (worldX: number, worldZ: number) => {
-    if (!mapPropPlacement) return;
-    const map = maps.find((candidate) => candidate.id === mapPropPlacement.mapId);
-    if (!map) {
-      setMapPropPlacementError("The selected map is no longer available.");
-      return;
-    }
-    const prop = createManualMapProp(map, worldX, worldZ, mapPropPlacement);
-    if (!prop) {
-      setMapPropPlacementError("Click inside the selected map and keep the object footprint within its bounds.");
-      return;
-    }
-    setMapPropPlacementError("");
-    try {
-      await addMapProp(map.id, prop);
-      setMapPropPlacementMessage(`${prop.kind} placed and saved.`);
-    } catch (error) {
-      setMapPropPlacementError(error instanceof Error ? error.message : String(error));
-    }
-  }, [mapPropPlacement, maps]);
+  const handleMapPropPlacementChange = useCallback(
+    (config: MapPropPlacementConfig | null) => {
+      if (config) {
+        setActiveRuler(null);
+        clearRuler();
+      }
+      setMapPropPlacement(config);
+      setMapPropPlacementMessage("");
+      setMapPropPlacementError("");
+    },
+    [clearRuler],
+  );
+  const handleManualMapPropPlace = useCallback(
+    async (worldX: number, worldZ: number) => {
+      if (!mapPropPlacement) return;
+      const map = maps.find((candidate) => candidate.id === mapPropPlacement.mapId);
+      if (!map) {
+        setMapPropPlacementError("The selected map is no longer available.");
+        return;
+      }
+      const prop = createManualMapProp(map, worldX, worldZ, mapPropPlacement);
+      if (!prop) {
+        setMapPropPlacementError(
+          "Click inside the selected map and keep the object footprint within its bounds.",
+        );
+        return;
+      }
+      setMapPropPlacementError("");
+      try {
+        await addMapProp(map.id, prop);
+        setMapPropPlacementMessage(`${prop.kind} placed and saved.`);
+      } catch (error) {
+        setMapPropPlacementError(error instanceof Error ? error.message : String(error));
+      }
+    },
+    [mapPropPlacement, maps],
+  );
   const throttledRuler = useThrottledValue(ruler, 100);
   const affectedIds = useMemo(
-    () => throttledRuler
-      ? findAffectedTokens({ ...throttledRuler, cylinderHeightFt }, visibleTokens, { includeOrigin })
-      : [],
+    () =>
+      throttledRuler
+        ? findAffectedTokens({ ...throttledRuler, cylinderHeightFt }, visibleTokens, {
+            includeOrigin,
+          })
+        : [],
     [throttledRuler, cylinderHeightFt, visibleTokens, includeOrigin],
   );
   const affectedSet = useMemo(() => new Set(affectedIds), [affectedIds]);
@@ -1289,41 +1447,64 @@ export default function StandeeScene() {
     [visibleTokens, affectedSet],
   );
   const lineOfEffectStatuses = useMemo(
-    () => throttledRuler
-      ? getLineOfEffectStatuses(
-          { ...throttledRuler, cylinderHeightFt },
-          allAffectedTokens,
-          visibleTokens,
-          blockedByWalls ? effectWalls : [],
-          physicalWallHeightFt,
-        )
-      : new Map<string, { status: "clear" | "cover" | "blocked"; blockedRays: number }>(),
-    [throttledRuler, cylinderHeightFt, allAffectedTokens, visibleTokens, blockedByWalls, effectWalls, physicalWallHeightFt],
+    () =>
+      throttledRuler
+        ? getLineOfEffectStatuses(
+            { ...throttledRuler, cylinderHeightFt },
+            allAffectedTokens,
+            visibleTokens,
+            blockedByWalls ? effectWalls : [],
+            physicalWallHeightFt,
+          )
+        : new Map<string, { status: "clear" | "cover" | "blocked"; blockedRays: number }>(),
+    [
+      throttledRuler,
+      cylinderHeightFt,
+      allAffectedTokens,
+      visibleTokens,
+      blockedByWalls,
+      effectWalls,
+      physicalWallHeightFt,
+    ],
   );
   const blockedTokens = useMemo(
-    () => allAffectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status === "blocked"),
+    () =>
+      allAffectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status === "blocked"),
     [allAffectedTokens, lineOfEffectStatuses],
   );
   const affectedTokens = useMemo(
-    () => allAffectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status !== "blocked"),
+    () =>
+      allAffectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status !== "blocked"),
     [allAffectedTokens, lineOfEffectStatuses],
   );
   const coverCount = useMemo(
-    () => affectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status === "cover").length,
+    () =>
+      affectedTokens.filter((token) => lineOfEffectStatuses.get(token.id)?.status === "cover")
+        .length,
     [affectedTokens, lineOfEffectStatuses],
   );
   const selectedToken = visibleTokens.find((token) => token.id === selectedId);
   const wallPaths = useMemo(() => {
-    const paths = new Map<string, { id: string; name: string; overrides: WallSegment["overrides"] }>();
+    const paths = new Map<
+      string,
+      { id: string; name: string; overrides: WallSegment["overrides"] }
+    >();
     for (const wall of walls) {
-      if (!paths.has(wall.id)) paths.set(wall.id, { id: wall.id, name: wall.name, overrides: wall.overrides });
+      if (!paths.has(wall.id))
+        paths.set(wall.id, { id: wall.id, name: wall.name, overrides: wall.overrides });
     }
     return [...paths.values()];
   }, [walls]);
-  const wallTextureUrls = useMemo(() => new Set([
-    wallAppearance.textureUrl,
-    ...walls.map((wall) => resolveWallAppearance(wallAppearance, wall.overrides).textureUrl),
-  ].filter(Boolean)), [wallAppearance, walls]);
+  const wallTextureUrls = useMemo(
+    () =>
+      new Set(
+        [
+          wallAppearance.textureUrl,
+          ...walls.map((wall) => resolveWallAppearance(wallAppearance, wall.overrides).textureUrl),
+        ].filter(Boolean),
+      ),
+    [wallAppearance, walls],
+  );
   const handleWallTextureError = useCallback((url: string, reason: string) => {
     setWallTextureError({ url, reason });
   }, []);
@@ -1333,15 +1514,23 @@ export default function StandeeScene() {
       target: [token.x, token.height / FEET_PER_CELL + STANDEE_H / 2, token.z],
     });
   }, []);
-  const chipLabel = source === "owlbear"
-    ? isPlayerView
-      ? `Players · ${visibleTokens.length}`
-      : `Live · ${tokens.length}`
-    : `Demo tokens — ${initializationError !== null ? "Owlbear initialization failed" : demoReason}`;
+  const chipLabel =
+    source === "owlbear"
+      ? isPlayerView
+        ? `Players · ${visibleTokens.length}`
+        : `Live · ${tokens.length}`
+      : `Demo tokens — ${initializationError !== null ? "Owlbear initialization failed" : demoReason}`;
 
   return (
-    <div className="relative h-dvh w-full overflow-hidden bg-background" data-scene-ready={ready ? "" : undefined}>
-      <Canvas className="touch-none select-none" camera={{ position: [0, 10, 10], fov: 45 }} onCreated={() => requestAnimationFrame(() => setReady(true))}>
+    <div
+      className="relative h-dvh w-full overflow-hidden bg-background"
+      data-scene-ready={ready ? "" : undefined}
+    >
+      <Canvas
+        className="touch-none select-none"
+        camera={{ position: [0, 10, 10], fov: 45 }}
+        onCreated={() => requestAnimationFrame(() => setReady(true))}
+      >
         <color attach="background" args={["#e9e1cf"]} />
         <hemisphereLight args={["#fff8e7", "#8a7a5c", 1.2]} />
         <directionalLight position={[5, 10, 4]} intensity={1.4} />
@@ -1349,21 +1538,25 @@ export default function StandeeScene() {
           <planeGeometry args={[grid.size, grid.size]} />
           <meshStandardMaterial color="#cfc3a6" roughness={1} />
         </mesh>
-        {visibleMaps.map((m, idx) => <MapFloorPlane key={m.id} map={m} y={0.002 + idx * 0.001} order={idx + 1} />)}
+        {visibleMaps.map((m, idx) => (
+          <MapFloorPlane key={m.id} map={m} y={0.002 + idx * 0.001} order={idx + 1} />
+        ))}
         <Grid
           args={[grid.size, grid.size]}
           cellSize={grid.size / grid.divisions}
           sectionSize={5}
           cellColor="#7a6a4f"
           sectionColor="#3d3326"
-          cellThickness={0.5 * gridStrength / 100}
+          cellThickness={(0.5 * gridStrength) / 100}
           sectionThickness={gridStrength / 100}
           fadeDistance={Math.max(60, grid.size * 1.5)}
           position={[gridCenterX, gridY, gridCenterZ]}
         />
-        {visibleMaps.flatMap((map) => map.props.map((prop) => (
-          <MapPropMesh key={`${map.id}:${prop.id}`} map={map} prop={prop} y={gridY + 0.001} />
-        )))}
+        {visibleMaps.flatMap((map) =>
+          map.props.map((prop) => (
+            <MapPropMesh key={`${map.id}:${prop.id}`} map={map} prop={prop} y={gridY + 0.001} />
+          )),
+        )}
         {mapPropPlacement && (
           <MapPropPlacementSurface
             grid={grid}
@@ -1389,24 +1582,47 @@ export default function StandeeScene() {
           />
         )}
         {isGm && showWallOutline && <WallOutline walls={walls} y={gridY + 0.002} />}
-        {visibleTokens.map((t) => (
-          <Standee
-            key={t.id}
-            token={t}
-            shadowY={shadowY}
-            contactShadow={contactShadow}
-            interactive={activeRuler === null}
-            affectedColor={ruler && affectedSet.has(t.id)
-              ? lineOfEffectStatuses.get(t.id)?.status === "blocked" ? "#9ca3af"
-                : lineOfEffectStatuses.get(t.id)?.status === "cover" ? "#eab308" : "#3b82f6"
-              : undefined}
-            affectedLabel={ruler && affectedSet.has(t.id)
-              ? lineOfEffectStatuses.get(t.id)?.status === "cover" ? "cover"
-                : lineOfEffectStatuses.get(t.id)?.status === "blocked" ? "blocked" : undefined
-              : undefined}
-            onSelect={setSelectedId}
-          />
-        ))}
+        {visibleTokens.map((t) => {
+          const model = t.layer === "PROP" ? t.model : undefined;
+          const affectedColor =
+            ruler && affectedSet.has(t.id)
+              ? lineOfEffectStatuses.get(t.id)?.status === "blocked"
+                ? "#9ca3af"
+                : lineOfEffectStatuses.get(t.id)?.status === "cover"
+                  ? "#eab308"
+                  : "#3b82f6"
+              : undefined;
+          return model ? (
+            <ModelProp
+              key={t.id}
+              token={{ ...t, model }}
+              shadowY={shadowY}
+              contactShadow={contactShadow}
+              interactive={activeRuler === null}
+              affectedColor={affectedColor}
+              onSelect={setSelectedId}
+            />
+          ) : (
+            <Standee
+              key={t.id}
+              token={t}
+              shadowY={shadowY}
+              contactShadow={contactShadow}
+              interactive={activeRuler === null}
+              affectedColor={affectedColor}
+              affectedLabel={
+                ruler && affectedSet.has(t.id)
+                  ? lineOfEffectStatuses.get(t.id)?.status === "cover"
+                    ? "cover"
+                    : lineOfEffectStatuses.get(t.id)?.status === "blocked"
+                      ? "blocked"
+                      : undefined
+                  : undefined
+              }
+              onSelect={setSelectedId}
+            />
+          );
+        })}
         {isPlayerView && (
           <PlayerVisionMask grid={grid} polygons={visibilityPolygons} y={gridY + 0.001} />
         )}
@@ -1433,10 +1649,21 @@ export default function StandeeScene() {
           source={source}
         />
       </Canvas>
-      {initializationError !== null && <div className="absolute inset-x-0 top-16 z-10"><ErrorDetails error={initializationError} /></div>}
-      {syncError !== null && <div className="absolute inset-x-0 top-24 z-10"><ErrorDetails error={syncError} /></div>}
+      {initializationError !== null && (
+        <div className="absolute inset-x-0 top-16 z-10">
+          <ErrorDetails error={initializationError} />
+        </div>
+      )}
+      {syncError !== null && (
+        <div className="absolute inset-x-0 top-24 z-10">
+          <ErrorDetails error={syncError} />
+        </div>
+      )}
       {wallTextureError && wallTextureUrls.has(wallTextureError.url) && (
-        <div role="alert" className="absolute inset-x-3 bottom-14 z-10 rounded-md border border-destructive/40 bg-card/95 p-2 text-xs text-destructive sm:left-auto sm:right-3 sm:max-w-sm">
+        <div
+          role="alert"
+          className="absolute inset-x-3 bottom-14 z-10 rounded-md border border-destructive/40 bg-card/95 p-2 text-xs text-destructive sm:left-auto sm:right-3 sm:max-w-sm"
+        >
           Wall texture failed to load: {wallTextureError.reason}
         </div>
       )}
@@ -1447,27 +1674,65 @@ export default function StandeeScene() {
         <details className="group absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(3rem,calc(env(safe-area-inset-top)+2.25rem))] z-20 max-w-[calc(100vw-1.5rem)] rounded-lg bg-card/90 text-xs shadow-md backdrop-blur">
           <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 px-3 py-1.5 font-medium text-card-foreground [&::-webkit-details-marker]:hidden">
             Walls
-            <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
+            <span aria-hidden="true" className="transition-transform group-open:rotate-90">
+              ▸
+            </span>
           </summary>
           <div className="flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-2 px-2.5 pb-2">
-            <button type="button" aria-pressed={showWalls} onClick={() => setShowWalls((v) => !v)}
-              className={"rounded px-2 py-1 font-medium " + (showWalls ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
+            <button
+              type="button"
+              aria-pressed={showWalls}
+              onClick={() => setShowWalls((v) => !v)}
+              className={
+                "rounded px-2 py-1 font-medium " +
+                (showWalls
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-muted-foreground")
+              }
+            >
               {showWalls ? "Walls on" : "Walls off"}
             </button>
-            <Button type="button" size="sm" variant={cutaway ? "default" : "secondary"} aria-pressed={cutaway}
-              onClick={() => setCutaway((v) => !v)} className="h-auto rounded px-2 py-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={cutaway ? "default" : "secondary"}
+              aria-pressed={cutaway}
+              onClick={() => setCutaway((v) => !v)}
+              className="h-auto rounded px-2 py-1"
+            >
               Cutaway
             </Button>
-            <Button type="button" size="sm" variant={showWallSettings ? "default" : "secondary"} aria-expanded={showWallSettings}
-              onClick={() => setShowWallSettings((value) => !value)} className="h-auto rounded px-2 py-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={showWallSettings ? "default" : "secondary"}
+              aria-expanded={showWallSettings}
+              onClick={() => setShowWallSettings((value) => !value)}
+              className="h-auto rounded px-2 py-1"
+            >
               Wall settings
             </Button>
-            <Button type="button" size="sm" variant={showMapPropPanel ? "default" : "secondary"} aria-expanded={showMapPropPanel}
-              onClick={() => setShowMapPropPanel((value) => !value)} className="h-auto rounded px-2 py-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={showMapPropPanel ? "default" : "secondary"}
+              aria-expanded={showMapPropPanel}
+              onClick={() => setShowMapPropPanel((value) => !value)}
+              className="h-auto rounded px-2 py-1"
+            >
               3D map objects
             </Button>
-            <button type="button" aria-pressed={showWallOutline} onClick={() => setShowWallOutline((v) => !v)}
-              className={"rounded px-2 py-1 font-medium " + (showWallOutline ? "bg-destructive text-destructive-foreground" : "bg-muted text-muted-foreground")}>
+            <button
+              type="button"
+              aria-pressed={showWallOutline}
+              onClick={() => setShowWallOutline((v) => !v)}
+              className={
+                "rounded px-2 py-1 font-medium " +
+                (showWallOutline
+                  ? "bg-destructive text-destructive-foreground"
+                  : "bg-muted text-muted-foreground")
+              }
+            >
               Wall outline
             </button>
           </div>
@@ -1527,8 +1792,13 @@ export default function StandeeScene() {
           className="group absolute bottom-[max(4.5rem,calc(env(safe-area-inset-bottom)+3.75rem))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 flex max-w-[min(calc(40vw-1rem),13rem)] flex-col-reverse rounded-lg bg-card/90 text-xs shadow-md backdrop-blur"
         >
           <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-1.5 font-semibold [&::-webkit-details-marker]:hidden">
-            <span className="min-w-0 flex-1 whitespace-normal">Affected: {affectedTokens.length} (cover: {coverCount}), blocked: {blockedTokens.length}</span>
-            <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
+            <span className="min-w-0 flex-1 whitespace-normal">
+              Affected: {affectedTokens.length} (cover: {coverCount}), blocked:{" "}
+              {blockedTokens.length}
+            </span>
+            <span aria-hidden="true" className="transition-transform group-open:rotate-90">
+              ▸
+            </span>
           </summary>
           <div className="max-h-40 space-y-1 overflow-y-auto px-2 pt-2 pb-2">
             <div className="font-semibold text-blue-600">Affected</div>
@@ -1536,31 +1806,49 @@ export default function StandeeScene() {
               <ul className="space-y-0.5">
                 {affectedTokens.map((token) => (
                   <li key={token.id}>
-                    <button type="button" onClick={() => focusToken(token)}
+                    <button
+                      type="button"
+                      onClick={() => focusToken(token)}
                       className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-muted"
-                      title={token.visibleLabel?.trim() || token.name}>
-                      <span className="min-w-0 truncate">{token.visibleLabel?.trim() || (token.name.length > 18 ? token.name.slice(0, 17) + "…" : token.name)}</span>
-                      {lineOfEffectStatuses.get(token.id)?.status === "cover" && <span className="shrink-0 text-yellow-600">cover</span>}
+                      title={token.visibleLabel?.trim() || token.name}
+                    >
+                      <span className="min-w-0 truncate">
+                        {token.visibleLabel?.trim() ||
+                          (token.name.length > 18 ? token.name.slice(0, 17) + "…" : token.name)}
+                      </span>
+                      {lineOfEffectStatuses.get(token.id)?.status === "cover" && (
+                        <span className="shrink-0 text-yellow-600">cover</span>
+                      )}
                     </button>
                   </li>
                 ))}
               </ul>
-            ) : <p className="px-1.5 text-muted-foreground">None</p>}
+            ) : (
+              <p className="px-1.5 text-muted-foreground">None</p>
+            )}
             <div className="pt-1 font-semibold text-muted-foreground">Blocked</div>
             {blockedTokens.length > 0 ? (
               <ul className="space-y-0.5">
                 {blockedTokens.map((token) => (
                   <li key={token.id}>
-                    <button type="button" onClick={() => focusToken(token)}
+                    <button
+                      type="button"
+                      onClick={() => focusToken(token)}
                       className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left hover:bg-muted"
-                      title={token.visibleLabel?.trim() || token.name}>
-                      <span className="min-w-0 truncate">{token.visibleLabel?.trim() || (token.name.length > 18 ? token.name.slice(0, 17) + "…" : token.name)}</span>
+                      title={token.visibleLabel?.trim() || token.name}
+                    >
+                      <span className="min-w-0 truncate">
+                        {token.visibleLabel?.trim() ||
+                          (token.name.length > 18 ? token.name.slice(0, 17) + "…" : token.name)}
+                      </span>
                       <span className="shrink-0 text-muted-foreground">blocked</span>
                     </button>
                   </li>
                 ))}
               </ul>
-            ) : <p className="px-1.5 text-muted-foreground">None</p>}
+            ) : (
+              <p className="px-1.5 text-muted-foreground">None</p>
+            )}
           </div>
         </details>
       )}
@@ -1571,8 +1859,22 @@ export default function StandeeScene() {
         aria-pressed={topDown}
         className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] flex h-11 items-center gap-1.5 rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground shadow-md active:scale-95 transition-transform touch-manipulation"
       >
-        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-          {topDown ? <path d="M3 17l9-5 9 5M3 12l9-5 9 5" /> : <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 12h16M12 4v16" /></>}
+        <svg
+          viewBox="0 0 24 24"
+          className="h-4 w-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          aria-hidden="true"
+        >
+          {topDown ? (
+            <path d="M3 17l9-5 9 5M3 12l9-5 9 5" />
+          ) : (
+            <>
+              <rect x="4" y="4" width="16" height="16" rx="2" />
+              <path d="M4 12h16M12 4v16" />
+            </>
+          )}
         </svg>
         <span className="hidden sm:inline">{topDown ? "Tilt" : "Top-down"}</span>
       </button>
@@ -1584,9 +1886,11 @@ export default function StandeeScene() {
           onFocus={() => focusToken(selectedToken)}
         />
       )}
-      {!selectedToken && !activeRuler && !ruler && <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
-        Drag to orbit · Pinch to zoom · Two fingers to pan
-      </p>}
+      {!selectedToken && !activeRuler && !ruler && (
+        <p className="pointer-events-none absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 rounded-full bg-card/80 px-3 py-1 whitespace-nowrap text-[11px] text-muted-foreground sm:hidden">
+          Drag to orbit · Pinch to zoom · Two fingers to pan
+        </p>
+      )}
     </div>
   );
 }

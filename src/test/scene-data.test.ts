@@ -111,7 +111,10 @@ describe("scene-data", () => {
       name: "Stone arch",
       visible: true,
       layer: "FOG",
-      commands: [[0, 0, 0], [1, 150, 0]],
+      commands: [
+        [0, 0, 0],
+        [1, 150, 0],
+      ],
       position: { x: 0, y: 0 },
       rotation: 0,
       scale: { x: 1, y: 1 },
@@ -139,7 +142,10 @@ describe("scene-data", () => {
       type: "PATH",
       visible: true,
       layer: "FOG",
-      commands: [[0, 0, 0], [1, 300, 0]],
+      commands: [
+        [0, 0, 0],
+        [1, 300, 0],
+      ],
       position: { x: 0, y: 0 },
       rotation: 0,
       scale: { x: 1, y: 1 },
@@ -235,7 +241,9 @@ describe("scene-data", () => {
   });
 
   it("uses a still item.image only when no custom portrait exists", () => {
-    const item = makeImageItem({ image: { width: 150, height: 150, mime: "image/webp", url: "https://example.com/token.webp" } });
+    const item = makeImageItem({
+      image: { width: 150, height: 150, mime: "image/webp", url: "https://example.com/token.webp" },
+    });
     expect(buildSceneFromItems([item], 150).tokens[0]).toMatchObject({
       textureUrl: "https://example.com/token.webp",
       textureKind: "image",
@@ -244,7 +252,9 @@ describe("scene-data", () => {
   });
 
   it("marks video token art for a one-frame canvas capture", () => {
-    const item = makeImageItem({ image: { width: 150, height: 150, mime: "video/mp4", url: "https://example.com/token.mp4" } });
+    const item = makeImageItem({
+      image: { width: 150, height: 150, mime: "video/mp4", url: "https://example.com/token.mp4" },
+    });
     expect(buildSceneFromItems([item], 150).tokens[0]).toMatchObject({
       textureUrl: "https://example.com/token.mp4",
       textureKind: "video",
@@ -253,7 +263,14 @@ describe("scene-data", () => {
   });
 
   it("keeps the letter placeholder for unsupported token art", () => {
-    const item = makeImageItem({ image: { width: 150, height: 150, mime: "application/octet-stream", url: "https://example.com/token.bin" } });
+    const item = makeImageItem({
+      image: {
+        width: 150,
+        height: 150,
+        mime: "application/octet-stream",
+        url: "https://example.com/token.bin",
+      },
+    });
     const token = buildSceneFromItems([item], 150).tokens[0];
     expect(token).toMatchObject({ portraitStatus: "placeholder" });
     expect(token).not.toHaveProperty("textureUrl");
