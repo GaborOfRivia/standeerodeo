@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { isModelFile, modelWarnings } from "./model-props";
+import { isModelUrl, modelWarnings } from "./model-props";
 
 export type ModelDiagnostic = {
   file: string;
@@ -64,24 +64,32 @@ export function createModelInstance(source: THREE.Object3D, sizeFt: number): THR
   return root;
 }
 
-async function loadModel(file: string): Promise<THREE.Object3D> {
-  if (!isModelFile(file)) throw new Error("Unsupported model file.");
+function modelExtension(url: string): string {
+  try {
+    return new URL(url, "http://placeholder.invalid").pathname;
+  } catch {
+    return url;
+  }
+}
+
+async function loadModel(url: string): Promise<THREE.Object3D> {
+  if (!isModelUrl(url)) throw new Error("Unsupported model URL.");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30_000);
   let data: ArrayBuffer;
   try {
-    const response = await fetch(file, { signal: controller.signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}: ${file}`);
+    const response = await fetch(url, { signal: controller.signal, mode: "cors" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}: ${url}`);
     data = await response.arrayBuffer();
   } finally { clearTimeout(timer); }
-  report(file, { fileSize: data.byteLength, warnings: modelWarnings(0, data.byteLength) });
-  const base = file.slice(0, file.lastIndexOf("/") + 1);
+  report(url, { fileSize: data.byteLength, warnings: modelWarnings(0, data.byteLength) });
+  const base = url.slice(0, url.lastIndexOf("/") + 1);
   const manager = new THREE.LoadingManager();
   let dependencyError = "";
-  manager.onError = (url) => { dependencyError = `Failed to load model resource: ${url}`; };
+  manager.onError = (resourceUrl) => { dependencyError = `Failed to load model resource: ${resourceUrl}`; };
   let root: THREE.Object3D | undefined;
   try {
-    if (/\.obj$/i.test(file)) {
+    if (/\.obj$/i.test(modelExtension(url))) {
       const [{ OBJLoader }, { MTLLoader }] = await Promise.all([
         import("three/examples/jsm/loaders/OBJLoader.js"),
         import("three/examples/jsm/loaders/MTLLoader.js"),
@@ -124,7 +132,7 @@ async function loadModel(file: string): Promise<THREE.Object3D> {
     });
     // Validate before publishing a source into the cache.
     createModelInstance(root, 5);
-    report(file, { status: "loaded", triangles, error: "", warnings: modelWarnings(triangles, data.byteLength) });
+    report(url, { status: "loaded", triangles, error: "", warnings: modelWarnings(triangles, data.byteLength) });
     return root;
   } catch (error) {
     if (root) disposeModel(root);
@@ -136,28 +144,28 @@ type CacheEntry = { refs: number; promise: Promise<THREE.Object3D>; source?: THR
 const cache = new Map<string, CacheEntry>();
 
 /** Instances share immutable GPU resources until the final anchor releases them. */
-export function acquireModel(file: string): { promise: Promise<THREE.Object3D>; release: () => void } {
-  let entry = cache.get(file);
+export function acquireModel(url: string): { promise: Promise<THREE.Object3D>; release: () => void } {
+  let entry = cache.get(url);
   if (!entry) {
-    report(file, { status: "loading", triangles: 0, fileSize: 0, error: "", warnings: [] });
+    report(url, { status: "loading", triangles: 0, fileSize: 0, error: "", warnings: [] });
     const created: CacheEntry = { refs: 0, promise: Promise.resolve(new THREE.Group()) };
-    cache.set(file, created);
-    created.promise = loadModel(file).then((source) => {
+    cache.set(url, created);
+    created.promise = loadModel(url).then((source) => {
       created.source = source;
       if (created.refs === 0) {
         disposeModel(source);
-        report(file, { status: "unloaded", instances: 0 });
+        report(url, { status: "unloaded", instances: 0 });
       }
       return source;
     }).catch((error: unknown) => {
-      report(file, { status: "failed", error: error instanceof Error ? error.message : String(error) });
+      report(url, { status: "failed", error: error instanceof Error ? error.message : String(error) });
       throw error;
     });
     entry = created;
   }
   const owned = entry;
   owned.refs++;
-  report(file, { instances: owned.refs });
+  report(url, { instances: owned.refs });
   let released = false;
   return {
     promise: owned.promise,
@@ -165,11 +173,11 @@ export function acquireModel(file: string): { promise: Promise<THREE.Object3D>; 
       if (released) return;
       released = true;
       owned.refs--;
-      report(file, { instances: owned.refs });
+      report(url, { instances: owned.refs });
       if (owned.refs === 0) {
-        if (cache.get(file) === owned) cache.delete(file);
+        if (cache.get(url) === owned) cache.delete(url);
         if (owned.source) disposeModel(owned.source);
-        if (diagnostics[file]?.status !== "failed") report(file, { status: "unloaded" });
+        if (diagnostics[url]?.status !== "failed") report(url, { status: "unloaded" });
       }
     },
   };
