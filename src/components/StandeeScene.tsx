@@ -3,6 +3,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Grid, OrbitControls, Text, Line } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import { ErrorDetails } from "@/components/AppErrorBoundary";
 import { Button } from "@/components/ui/button";
@@ -38,7 +39,7 @@ import {
   type WallAppearance,
 } from "@/lib/wall-customization";
 import { findAffectedTokens } from "@/lib/aoe-targets";
-import { acquireModel, createModelInstance } from "@/lib/model-loader";
+import { acquireModel } from "@/lib/model-loader";
 import { getLineOfEffectStatuses } from "@/lib/aoe-line-of-effect";
 import {
   addMapProp,
@@ -750,13 +751,15 @@ function OldWoodTable({
   centerX,
   centerZ,
   gridSize,
+  onSurfaceY,
 }: {
   centerX: number;
   centerZ: number;
   gridSize: number;
+  onSurfaceY: (surfaceY: number) => void;
 }) {
   const [object, setObject] = useState<THREE.Group | null>(null);
-  const tableSize = gridSize * 1.38;
+  const tableSize = gridSize * 1.32;
   const modelUrl = "/models/wooden_table.glb";
 
   useEffect(() => {
@@ -765,13 +768,29 @@ function OldWoodTable({
     void resource.promise
       .then((source) => {
         if (!active) return;
-        const instance = createModelInstance(source, tableSize * 5);
+        const instance = clone(source);
+        const bounds = new THREE.Box3().setFromObject(instance);
+        const size = bounds.getSize(new THREE.Vector3());
+        const longest = Math.max(size.x, size.z);
+        if (!Number.isFinite(longest) || longest <= 0) return;
+
+        const horizontalScale = tableSize / longest;
+        const verticalScale = horizontalScale * 0.12;
+        const center = bounds.getCenter(new THREE.Vector3());
+        instance.scale.set(horizontalScale, verticalScale, horizontalScale);
+        instance.position.set(
+          -center.x * horizontalScale,
+          -bounds.min.y * verticalScale,
+          -center.z * horizontalScale,
+        );
         instance.traverse((node) => {
           if (node instanceof THREE.Mesh) {
             node.castShadow = true;
             node.receiveShadow = true;
           }
         });
+        const surfaceY = -0.02 + (bounds.max.y - bounds.min.y) * verticalScale;
+        onSurfaceY(surfaceY);
         setObject(instance);
       })
       .catch(() => {
@@ -781,7 +800,7 @@ function OldWoodTable({
       active = false;
       resource.release();
     };
-  }, [modelUrl, tableSize]);
+  }, [modelUrl, tableSize, onSurfaceY]);
 
   return (
     <group position={[centerX, -0.02, centerZ]}>
@@ -1299,6 +1318,7 @@ export default function StandeeScene() {
   const [focusRequest, setFocusRequest] = useState<CameraFocusRequest | null>(null);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
   const [topDown, setTopDown] = useState(false);
+  const [tableSurfaceY, setTableSurfaceY] = useState(0);
   const [ready, setReady] = useState(false);
   const [initializationError, setInitializationError] = useState<unknown>(null);
   const [wallTextureError, setWallTextureError] = useState<{ url: string; reason: string } | null>(
@@ -1391,8 +1411,8 @@ export default function StandeeScene() {
     () => [gridCenterX, 0, gridCenterZ],
     [gridCenterX, gridCenterZ],
   );
-  const gridY = 0.005 + maps.length * 0.001;
-  const shadowY = 0.008 + maps.length * 0.001;
+  const gridY = tableSurfaceY + 0.005 + maps.length * 0.001;
+  const shadowY = tableSurfaceY + 0.008 + maps.length * 0.001;
   const isGm = role === "GM";
   const isPlayerView = source === "owlbear" && !isGm;
   const visibilityPolygons = useMemo(() => {
@@ -1599,9 +1619,19 @@ export default function StandeeScene() {
           shadow-camera-top={24}
           shadow-camera-bottom={-24}
         />
-        <OldWoodTable centerX={gridCenterX} centerZ={gridCenterZ} gridSize={grid.size} />
+        <OldWoodTable
+          centerX={gridCenterX}
+          centerZ={gridCenterZ}
+          gridSize={grid.size}
+          onSurfaceY={setTableSurfaceY}
+        />
         {visibleMaps.map((m, idx) => (
-          <MapFloorPlane key={m.id} map={m} y={0.002 + idx * 0.001} order={idx + 1} />
+          <MapFloorPlane
+            key={m.id}
+            map={m}
+            y={tableSurfaceY + 0.002 + idx * 0.001}
+            order={idx + 1}
+          />
         ))}
         <Grid
           args={[grid.size, grid.size]}
