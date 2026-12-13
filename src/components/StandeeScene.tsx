@@ -745,6 +745,133 @@ function MapFloorPlane({ map, y, order }: { map: MapFloor; y: number; order: num
   );
 }
 
+function createWoodTableTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+
+  const gradient = context.createLinearGradient(0, 0, canvas.width, canvas.height);
+  gradient.addColorStop(0, "#9a6640");
+  gradient.addColorStop(0.38, "#704527");
+  gradient.addColorStop(0.72, "#b17b4f");
+  gradient.addColorStop(1, "#654026");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  context.globalAlpha = 0.22;
+  for (let row = 0; row < 8; row += 1) {
+    const y = row * 128;
+    context.fillStyle = row % 2 === 0 ? "#402718" : "#d09a64";
+    context.fillRect(0, y + 2, canvas.width, 3);
+    context.strokeStyle = row % 2 === 0 ? "#4a301d" : "#5f3b23";
+    context.lineWidth = 2;
+    context.beginPath();
+    for (let x = -40; x <= canvas.width + 40; x += 24) {
+      const offset = Math.sin(x * 0.018 + row * 1.7) * 7;
+      if (x === -40) context.moveTo(x, y + 52 + offset);
+      else context.lineTo(x, y + 52 + offset);
+    }
+    context.stroke();
+  }
+
+  context.globalAlpha = 0.34;
+  for (let knot = 0; knot < 10; knot += 1) {
+    const x = 90 + ((knot * 173) % 880);
+    const y = 60 + ((knot * 237) % 920);
+    const radius = 18 + (knot % 4) * 9;
+    context.strokeStyle = "#4b2d1b";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.ellipse(x, y, radius, radius * 0.35, knot * 0.13, 0, Math.PI * 2);
+    context.stroke();
+  }
+
+  context.globalAlpha = 0.09;
+  context.fillStyle = "#fff2cf";
+  for (let i = 0; i < 900; i += 1) {
+    const x = (i * 83) % canvas.width;
+    const y = (i * 151) % canvas.height;
+    context.fillRect(x, y, 1 + (i % 3), 1);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(2.2, 2.2);
+  texture.anisotropy = 8;
+  return texture;
+}
+
+function OldWoodTable({
+  centerX,
+  centerZ,
+  gridSize,
+}: {
+  centerX: number;
+  centerZ: number;
+  gridSize: number;
+}) {
+  const woodTexture = useMemo(createWoodTableTexture, []);
+  useEffect(() => () => woodTexture?.dispose(), [woodTexture]);
+
+  const tableSize = gridSize * 1.38;
+  const edge = tableSize * 0.5;
+  const railSize = gridSize * 0.08;
+  const legSize = gridSize * 0.095;
+  const legHeight = gridSize * 0.32;
+  const legTop = -legHeight * 0.5 - 0.16;
+
+  return (
+    <group position={[centerX, 0, centerZ]}>
+      <mesh receiveShadow rotation-x={-Math.PI / 2} position-y={-0.035}>
+        <planeGeometry args={[tableSize, tableSize]} />
+        <meshStandardMaterial
+          key={woodTexture?.uuid ?? "wood"}
+          map={woodTexture ?? undefined}
+          color="#ffffff"
+          roughness={0.82}
+          metalness={0.02}
+        />
+      </mesh>
+      <mesh receiveShadow castShadow position={[0, -0.09, edge - railSize * 0.35]}>
+        <boxGeometry args={[tableSize, 0.18, railSize]} />
+        <meshStandardMaterial color="#5a351f" roughness={0.88} />
+      </mesh>
+      <mesh receiveShadow castShadow position={[0, -0.09, -edge + railSize * 0.35]}>
+        <boxGeometry args={[tableSize, 0.18, railSize]} />
+        <meshStandardMaterial color="#5a351f" roughness={0.88} />
+      </mesh>
+      <mesh receiveShadow castShadow position={[edge - railSize * 0.35, -0.09, 0]}>
+        <boxGeometry args={[railSize, 0.18, tableSize]} />
+        <meshStandardMaterial color="#634026" roughness={0.88} />
+      </mesh>
+      <mesh receiveShadow castShadow position={[-edge + railSize * 0.35, -0.09, 0]}>
+        <boxGeometry args={[railSize, 0.18, tableSize]} />
+        <meshStandardMaterial color="#634026" roughness={0.88} />
+      </mesh>
+      {[
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ].map(([x, z]) => (
+        <mesh
+          key={`${x}:${z}`}
+          castShadow
+          receiveShadow
+          position={[x * (edge - railSize), legTop, z * (edge - railSize)]}
+        >
+          <cylinderGeometry args={[legSize * 0.72, legSize, legHeight, 10]} />
+          <meshStandardMaterial color="#55351f" roughness={0.92} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function CameraRig({
   topDown,
   controls,
@@ -1535,16 +1662,26 @@ export default function StandeeScene() {
       <Canvas
         className="touch-none select-none"
         camera={{ position: [0, 10, 10], fov: 45 }}
+        shadows
         onCreated={() => requestAnimationFrame(() => setReady(true))}
       >
-        <color attach="background" args={["#e9e1cf"]} />
-        <hemisphereLight args={["#fff8e7", "#8a7a5c", 1.2]} />
-        <ambientLight intensity={0.4} />
-        <directionalLight position={[5, 10, 4]} intensity={1.4} />
-        <mesh rotation-x={-Math.PI / 2} position={[gridCenterX, 0, gridCenterZ]}>
-          <planeGeometry args={[grid.size, grid.size]} />
-          <meshStandardMaterial color="#cfc3a6" roughness={1} />
-        </mesh>
+        <color attach="background" args={["#211a14"]} />
+        <fog attach="fog" args={["#211a14", 34, 72]} />
+        <hemisphereLight args={["#fff4d6", "#3a2a1d", 1.35]} />
+        <ambientLight intensity={0.32} />
+        <directionalLight
+          castShadow
+          position={[5, 14, 7]}
+          intensity={1.55}
+          shadow-mapSize-width={2048}
+          shadow-mapSize-height={2048}
+          shadow-camera-far={40}
+          shadow-camera-left={-24}
+          shadow-camera-right={24}
+          shadow-camera-top={24}
+          shadow-camera-bottom={-24}
+        />
+        <OldWoodTable centerX={gridCenterX} centerZ={gridCenterZ} gridSize={grid.size} />
         {visibleMaps.map((m, idx) => (
           <MapFloorPlane key={m.id} map={m} y={0.002 + idx * 0.001} order={idx + 1} />
         ))}
