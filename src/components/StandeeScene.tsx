@@ -1079,21 +1079,32 @@ function WallMesh({
         const dz = door.z2 - door.z1;
         const length = Math.hypot(dx, dz);
         if (length < 1e-4) return null;
+        const doorOpen = door.doorOpen === true;
+        const openDirectionX = -dz / length;
+        const openDirectionZ = dx / length;
         return (
           <mesh
             key={`${door.id}:door:${index}`}
             position={[
-              (door.x1 + door.x2) / 2,
+              doorOpen ? door.x1 + (openDirectionX * length) / 2 : (door.x1 + door.x2) / 2,
               baseY + doorHeight / 2,
-              (door.z1 + door.z2) / 2,
+              doorOpen ? door.z1 + (openDirectionZ * length) / 2 : (door.z1 + door.z2) / 2,
             ]}
-            rotation-y={-Math.atan2(dz, dx)}
+            rotation-y={
+              doorOpen
+                ? -Math.atan2(openDirectionZ, openDirectionX)
+                : -Math.atan2(dz, dx)
+            }
             castShadow
             receiveShadow
             renderOrder={6}
           >
             <boxGeometry
-              args={[length + appearance.thickness, doorHeight, Math.max(0.06, appearance.thickness * 0.8)]}
+              args={[
+                doorOpen ? length : length + appearance.thickness,
+                doorHeight,
+                Math.max(0.06, appearance.thickness * 0.8),
+              ]}
             />
             <meshStandardMaterial
               color={texture ? "#a98763" : "#67452d"}

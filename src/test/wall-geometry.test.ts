@@ -99,7 +99,7 @@ describe("buildFogPathSegments", () => {
     expect(segments[2]).toMatchObject({ start: [2.5, 2], end: [3, 2] });
   });
 
-  it("leaves an open Dynamic Fog door as an unobstructed visual gap", () => {
+  it("shows an open Dynamic Fog door leaf while leaving its opening clear", () => {
     const item = pathItem(
       [[0, 0, 0], [1, 300, 0]],
       {
@@ -115,7 +115,15 @@ describe("buildFogPathSegments", () => {
       },
     );
 
-    expect(buildFogPathSegments([item], 150)).toHaveLength(2);
+    const segments = buildFogPathSegments([item], 150);
+
+    expect(segments).toHaveLength(3);
+    expect(segments[1]).toMatchObject({
+      start: [1.5, 2],
+      end: [2.5, 2],
+      isDoor: true,
+      doorOpen: true,
+    });
   });
 
   it("keeps closed doors solid for line of sight and leaves open doors unblocked", () => {

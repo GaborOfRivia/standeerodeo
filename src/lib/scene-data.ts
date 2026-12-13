@@ -61,6 +61,7 @@ export type WallSegment = {
   z2: number;
   overrides: WallAppearanceOverrides;
   isDoor?: boolean;
+  doorOpen?: boolean;
   blockHeightRatio?: number;
 };
 export type GridInfo = { size: number; divisions: number; centerX?: number; centerZ?: number };
@@ -504,7 +505,7 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
       x2: segment.end[0],
       z2: segment.end[1],
       overrides: parseWallAppearanceOverrides(item.metadata?.[WALL_APPEARANCE_KEY]),
-      ...(segment.isDoor ? { isDoor: true } : {}),
+      ...(segment.isDoor ? { isDoor: true, doorOpen: segment.doorOpen === true } : {}),
       ...(segment.blockHeightRatio !== undefined
         ? { blockHeightRatio: segment.blockHeightRatio }
         : {}),

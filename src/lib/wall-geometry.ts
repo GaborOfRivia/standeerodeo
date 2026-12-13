@@ -6,6 +6,7 @@ export type WallSegment = {
   start: [number, number];
   end: [number, number];
   isDoor?: boolean;
+  doorOpen?: boolean;
   /** Closed Dynamic Fog doors stop at 85% of physical wall height for area effects. */
   blockHeightRatio?: number;
 };
@@ -225,16 +226,18 @@ function appendContourSegments(
       );
       const start = transformPathPoint(interpolate(a, b, t0), item, dpi);
       const end = transformPathPoint(interpolate(a, b, t1), item, dpi);
-      if (activeDoor && (doorMode === "visual" || activeDoor.open)) {
-        if (doorMode === "visual" && !activeDoor.open) {
-          output.push({
-            id: item.id,
-            name: item.name || "Door",
-            start,
-            end,
-            isDoor: true,
-          });
-        }
+      if (activeDoor && doorMode === "visual") {
+        output.push({
+          id: item.id,
+          name: item.name || "Door",
+          start,
+          end,
+          isDoor: true,
+          doorOpen: activeDoor.open,
+        });
+        continue;
+      }
+      if (activeDoor?.open) {
         continue;
       }
       output.push({
