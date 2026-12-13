@@ -887,12 +887,14 @@ function WallMesh({
   cutaway,
   controls,
   onTextureError,
+  baseY,
 }: {
   walls: WallSegment[];
   appearance: WallAppearance;
   cutaway: boolean;
   controls: React.RefObject<OrbitImpl | null>;
   onTextureError: (url: string, reason: string) => void;
+  baseY: number;
 }) {
   const [loadedTexture, setLoadedTexture] = useState<{
     url: string;
@@ -1061,7 +1063,13 @@ function WallMesh({
   if (!geometry || heightCells <= 0) return null;
 
   return (
-    <mesh geometry={geometry} material={material} scale={[1, heightCells, 1]} renderOrder={5} />
+    <mesh
+      geometry={geometry}
+      material={material}
+      position-y={baseY}
+      scale={[1, heightCells, 1]}
+      renderOrder={5}
+    />
   );
 }
 
@@ -1071,12 +1079,14 @@ function WallsMesh({
   cutaway,
   controls,
   onTextureError,
+  baseY,
 }: {
   walls: WallSegment[];
   defaults: WallAppearance;
   cutaway: boolean;
   controls: React.RefObject<OrbitImpl | null>;
   onTextureError: (url: string, reason: string) => void;
+  baseY: number;
 }) {
   const groups = useMemo(() => {
     const grouped = new Map<string, { appearance: WallAppearance; walls: WallSegment[] }>();
@@ -1100,6 +1110,7 @@ function WallsMesh({
           cutaway={cutaway}
           controls={controls}
           onTextureError={onTextureError}
+          baseY={baseY}
         />
       ))}
     </>
@@ -1316,7 +1327,7 @@ export default function StandeeScene() {
   const [gridStrength, setGridStrength] = useState(70);
   const [focusRequest, setFocusRequest] = useState<CameraFocusRequest | null>(null);
   const [demoReason, setDemoReason] = useState("waiting for Owlbear Rodeo");
-  const [topDown, setTopDown] = useState(false);
+  const [topDown, setTopDown] = useState(true);
   const [tableSurfaceY, setTableSurfaceY] = useState(0);
   const [ready, setReady] = useState(false);
   const [initializationError, setInitializationError] = useState<unknown>(null);
@@ -1407,8 +1418,8 @@ export default function StandeeScene() {
   const gridCenterX = grid.centerX ?? 0;
   const gridCenterZ = grid.centerZ ?? 0;
   const focusCenter = useMemo<[number, number, number]>(
-    () => [gridCenterX, 0, gridCenterZ],
-    [gridCenterX, gridCenterZ],
+    () => [gridCenterX, tableSurfaceY, gridCenterZ],
+    [gridCenterX, gridCenterZ, tableSurfaceY],
   );
   const gridY = tableSurfaceY + 0.005 + maps.length * 0.001;
   const shadowY = tableSurfaceY + 0.008 + maps.length * 0.001;
@@ -1598,7 +1609,7 @@ export default function StandeeScene() {
     >
       <Canvas
         className="touch-none select-none"
-        camera={{ position: [0, 10, 10], fov: 45 }}
+        camera={{ position: [gridCenterX, 28.6, gridCenterZ + 0.001], fov: 45 }}
         shadows
         onCreated={() => requestAnimationFrame(() => setReady(true))}
       >
@@ -1670,6 +1681,7 @@ export default function StandeeScene() {
             cutaway={cutaway}
             controls={controls}
             onTextureError={handleWallTextureError}
+            baseY={gridY}
           />
         )}
         {isGm && showWallOutline && <WallOutline walls={walls} y={gridY + 0.002} />}
@@ -1739,7 +1751,7 @@ export default function StandeeScene() {
           screenSpacePanning={false}
           minDistance={4}
           maxDistance={Math.max(80, grid.size * 2.5)}
-          maxPolarAngle={Math.PI / 2.1}
+          maxPolarAngle={Math.PI / 2}
           touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
         />
         <CameraRig
