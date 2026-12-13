@@ -753,55 +753,95 @@ function createWoodTableTexture() {
   if (!context) return null;
 
   const gradient = context.createLinearGradient(0, 0, canvas.width, canvas.height);
-  gradient.addColorStop(0, "#9a6640");
-  gradient.addColorStop(0.38, "#704527");
-  gradient.addColorStop(0.72, "#b17b4f");
-  gradient.addColorStop(1, "#654026");
+  gradient.addColorStop(0, "#8a5935");
+  gradient.addColorStop(0.28, "#5e3923");
+  gradient.addColorStop(0.58, "#9a663d");
+  gradient.addColorStop(0.82, "#6b4227");
+  gradient.addColorStop(1, "#49301f");
   context.fillStyle = gradient;
   context.fillRect(0, 0, canvas.width, canvas.height);
 
-  context.globalAlpha = 0.22;
-  for (let row = 0; row < 8; row += 1) {
-    const y = row * 128;
-    context.fillStyle = row % 2 === 0 ? "#402718" : "#d09a64";
-    context.fillRect(0, y + 2, canvas.width, 3);
-    context.strokeStyle = row % 2 === 0 ? "#4a301d" : "#5f3b23";
-    context.lineWidth = 2;
+  context.globalAlpha = 0.72;
+  for (let row = 0; row < 36; row += 1) {
+    const y = 18 + row * 29;
+    context.strokeStyle = row % 5 === 0 ? "#3b2618" : "#c38a54";
+    context.lineWidth = row % 7 === 0 ? 3 : 1.2;
     context.beginPath();
-    for (let x = -40; x <= canvas.width + 40; x += 24) {
-      const offset = Math.sin(x * 0.018 + row * 1.7) * 7;
-      if (x === -40) context.moveTo(x, y + 52 + offset);
-      else context.lineTo(x, y + 52 + offset);
+    for (let x = -30; x <= canvas.width + 30; x += 16) {
+      const yOffset =
+        Math.sin(x * 0.018 + row * 0.65) * (2.5 + (row % 4)) +
+        Math.sin(x * 0.006 - row) * 4;
+      if (x === -30) context.moveTo(x, y + yOffset);
+      else context.lineTo(x, y + yOffset);
     }
     context.stroke();
   }
 
-  context.globalAlpha = 0.34;
-  for (let knot = 0; knot < 10; knot += 1) {
-    const x = 90 + ((knot * 173) % 880);
-    const y = 60 + ((knot * 237) % 920);
-    const radius = 18 + (knot % 4) * 9;
-    context.strokeStyle = "#4b2d1b";
-    context.lineWidth = 3;
+  context.globalAlpha = 0.58;
+  for (let knot = 0; knot < 13; knot += 1) {
+    const x = 55 + ((knot * 191) % 930);
+    const y = 70 + ((knot * 263) % 890);
+    const radius = 12 + (knot % 5) * 7;
+    for (let ring = 0; ring < 4; ring += 1) {
+      context.strokeStyle = ring % 2 === 0 ? "#382217" : "#b27a49";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.ellipse(
+        x,
+        y,
+        radius + ring * 9,
+        (radius + ring * 7) * (0.28 + (knot % 3) * 0.08),
+        knot * 0.09,
+        0,
+        Math.PI * 2,
+      );
+      context.stroke();
+    }
+  }
+
+  context.globalAlpha = 0.52;
+  context.strokeStyle = "#302014";
+  context.lineWidth = 4;
+  for (let crack = 0; crack < 7; crack += 1) {
+    const x = 100 + crack * 137;
+    const y = 140 + ((crack * 227) % 600);
     context.beginPath();
-    context.ellipse(x, y, radius, radius * 0.35, knot * 0.13, 0, Math.PI * 2);
+    context.moveTo(x, y);
+    context.bezierCurveTo(x - 18, y + 70, x + 22, y + 130, x - 10, y + 220);
     context.stroke();
   }
 
+  context.globalAlpha = 0.12;
+  context.fillStyle = "#21150e";
+  for (let i = 0; i < 1700; i += 1) {
+    const x = (i * 73) % canvas.width;
+    const y = (i * 191) % canvas.height;
+    context.fillRect(x, y, 1, 1 + (i % 4));
+  }
+
   context.globalAlpha = 0.09;
-  context.fillStyle = "#fff2cf";
-  for (let i = 0; i < 900; i += 1) {
-    const x = (i * 83) % canvas.width;
-    const y = (i * 151) % canvas.height;
-    context.fillRect(x, y, 1 + (i % 3), 1);
+  const worn = context.createRadialGradient(500, 420, 30, 500, 420, 520);
+  worn.addColorStop(0, "#f2c78c");
+  worn.addColorStop(1, "rgba(242,199,140,0)");
+  context.fillStyle = worn;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  context.globalAlpha = 0.2;
+  context.strokeStyle = "#241710";
+  context.lineWidth = 8;
+  for (let x = 192; x < canvas.width; x += 256) {
+    context.beginPath();
+    context.moveTo(x, 0);
+    context.bezierCurveTo(x - 12, 300, x + 16, 700, x - 4, 1024);
+    context.stroke();
   }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(2.2, 2.2);
-  texture.anisotropy = 8;
+  texture.repeat.set(1.6, 1.6);
+  texture.anisotropy = 16;
   return texture;
 }
 
@@ -819,39 +859,61 @@ function OldWoodTable({
 
   const tableSize = gridSize * 1.38;
   const edge = tableSize * 0.5;
-  const railSize = gridSize * 0.08;
-  const legSize = gridSize * 0.095;
-  const legHeight = gridSize * 0.32;
-  const legTop = -legHeight * 0.5 - 0.16;
+  const plankCount = 5;
+  const plankGap = gridSize * 0.012;
+  const plankWidth = (tableSize - plankGap * (plankCount - 1)) / plankCount;
+  const railHeight = gridSize * 0.13;
+  const railDepth = gridSize * 0.09;
+  const legWidth = gridSize * 0.16;
+  const legHeight = gridSize * 0.38;
+  const legTop = -legHeight * 0.5 - railHeight * 0.7;
 
   return (
     <group position={[centerX, 0, centerZ]}>
-      <mesh receiveShadow rotation-x={-Math.PI / 2} position-y={-0.035}>
-        <planeGeometry args={[tableSize, tableSize]} />
-        <meshStandardMaterial
-          key={woodTexture?.uuid ?? "wood"}
-          map={woodTexture ?? undefined}
-          color="#ffffff"
-          roughness={0.82}
-          metalness={0.02}
-        />
-      </mesh>
-      <mesh receiveShadow castShadow position={[0, -0.09, edge - railSize * 0.35]}>
-        <boxGeometry args={[tableSize, 0.18, railSize]} />
-        <meshStandardMaterial color="#5a351f" roughness={0.88} />
-      </mesh>
-      <mesh receiveShadow castShadow position={[0, -0.09, -edge + railSize * 0.35]}>
-        <boxGeometry args={[tableSize, 0.18, railSize]} />
-        <meshStandardMaterial color="#5a351f" roughness={0.88} />
-      </mesh>
-      <mesh receiveShadow castShadow position={[edge - railSize * 0.35, -0.09, 0]}>
-        <boxGeometry args={[railSize, 0.18, tableSize]} />
-        <meshStandardMaterial color="#634026" roughness={0.88} />
-      </mesh>
-      <mesh receiveShadow castShadow position={[-edge + railSize * 0.35, -0.09, 0]}>
-        <boxGeometry args={[railSize, 0.18, tableSize]} />
-        <meshStandardMaterial color="#634026" roughness={0.88} />
-      </mesh>
+      {Array.from({ length: plankCount }, (_, index) => {
+        const x = -edge + plankWidth * (index + 0.5) + plankGap * index;
+        const warp = Math.sin(index * 1.7) * gridSize * 0.006;
+        return (
+          <mesh
+            key={index}
+            receiveShadow
+            castShadow
+            position={[x, -0.035 + warp, 0]}
+            rotation-y={index % 2 === 0 ? -0.003 : 0.003}
+          >
+            <boxGeometry args={[plankWidth - 0.018, gridSize * 0.055, tableSize]} />
+            <meshStandardMaterial
+              key={`${woodTexture?.uuid ?? "wood"}-${index}`}
+              map={woodTexture ?? undefined}
+              color={index % 2 === 0 ? "#ae8260" : "#97704f"}
+              roughness={0.88}
+              metalness={0.01}
+            />
+          </mesh>
+        );
+      })}
+      {[-1, 1].map((side) => (
+        <mesh
+          key={`front-${side}`}
+          receiveShadow
+          castShadow
+          position={[0, -0.09, side * (edge - railDepth * 0.42)]}
+        >
+          <boxGeometry args={[tableSize + railDepth, railHeight, railDepth]} />
+          <meshStandardMaterial color="#50311f" roughness={0.94} />
+        </mesh>
+      ))}
+      {[-1, 1].map((side) => (
+        <mesh
+          key={`side-${side}`}
+          receiveShadow
+          castShadow
+          position={[side * (edge - railDepth * 0.42), -0.09, 0]}
+        >
+          <boxGeometry args={[railDepth, railHeight, tableSize]} />
+          <meshStandardMaterial color="#5b3923" roughness={0.94} />
+        </mesh>
+      ))}
       {[
         [-1, -1],
         [1, -1],
@@ -862,10 +924,56 @@ function OldWoodTable({
           key={`${x}:${z}`}
           castShadow
           receiveShadow
-          position={[x * (edge - railSize), legTop, z * (edge - railSize)]}
+          position={[x * (edge - legWidth), legTop, z * (edge - legWidth)]}
+          rotation-z={x * 0.018}
         >
-          <cylinderGeometry args={[legSize * 0.72, legSize, legHeight, 10]} />
-          <meshStandardMaterial color="#55351f" roughness={0.92} />
+          <boxGeometry args={[legWidth, legHeight, legWidth]} />
+          <meshStandardMaterial color="#4b2f20" roughness={0.96} />
+        </mesh>
+      ))}
+      <mesh
+        castShadow
+        receiveShadow
+        position={[0, legTop - legHeight * 0.18, edge - legWidth]}
+      >
+        <boxGeometry args={[tableSize * 0.82, legWidth * 0.34, legWidth * 0.42]} />
+        <meshStandardMaterial color="#48301f" roughness={0.96} />
+      </mesh>
+      <mesh
+        castShadow
+        receiveShadow
+        position={[0, legTop - legHeight * 0.18, -edge + legWidth]}
+      >
+        <boxGeometry args={[tableSize * 0.82, legWidth * 0.34, legWidth * 0.42]} />
+        <meshStandardMaterial color="#48301f" roughness={0.96} />
+      </mesh>
+      <mesh
+        castShadow
+        receiveShadow
+        position={[edge - legWidth, legTop - legHeight * 0.18, 0]}
+        rotation-y={Math.PI / 2}
+      >
+        <boxGeometry args={[tableSize * 0.58, legWidth * 0.34, legWidth * 0.42]} />
+        <meshStandardMaterial color="#48301f" roughness={0.96} />
+      </mesh>
+      <mesh
+        castShadow
+        receiveShadow
+        position={[-edge + legWidth, legTop - legHeight * 0.18, 0]}
+        rotation-y={Math.PI / 2}
+      >
+        <boxGeometry args={[tableSize * 0.58, legWidth * 0.34, legWidth * 0.42]} />
+        <meshStandardMaterial color="#48301f" roughness={0.96} />
+      </mesh>
+      {[-1, 1].map((side) => (
+        <mesh
+          key={`iron-${side}`}
+          castShadow
+          position={[side * (edge - legWidth * 0.42), -0.18, edge - railDepth * 0.1]}
+          rotation-y={side * 0.08}
+        >
+          <boxGeometry args={[legWidth * 0.12, railHeight * 0.25, railDepth * 1.15]} />
+          <meshStandardMaterial color="#302a24" roughness={0.62} metalness={0.38} />
         </mesh>
       ))}
     </group>
