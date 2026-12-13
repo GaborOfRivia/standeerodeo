@@ -774,16 +774,13 @@ function OldWoodTable({
         const longest = Math.max(size.x, size.z);
         if (!Number.isFinite(longest) || longest <= 0) return;
 
-        const horizontalScale = tableSize / longest;
-        const modelHeight = size.y;
-        const desiredSurfaceHeight = 0.58;
-        const verticalScale = desiredSurfaceHeight / modelHeight;
+        const uniformScale = tableSize / longest;
         const center = bounds.getCenter(new THREE.Vector3());
-        instance.scale.set(horizontalScale, verticalScale, horizontalScale);
+        instance.scale.setScalar(uniformScale);
         instance.position.set(
-          -center.x * horizontalScale,
-          -bounds.min.y * verticalScale,
-          -center.z * horizontalScale,
+          -center.x * uniformScale,
+          -bounds.min.y * uniformScale,
+          -center.z * uniformScale,
         );
         instance.traverse((node) => {
           if (node instanceof THREE.Mesh) {
@@ -791,7 +788,7 @@ function OldWoodTable({
             node.receiveShadow = true;
           }
         });
-        const surfaceY = (bounds.max.y - bounds.min.y) * verticalScale;
+        const surfaceY = (bounds.max.y - bounds.min.y) * uniformScale;
         onSurfaceY(surfaceY);
         setObject(instance);
       })
