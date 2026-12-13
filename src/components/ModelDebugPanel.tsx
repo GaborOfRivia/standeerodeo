@@ -4,13 +4,13 @@ import type { ModelConfig } from "@/lib/model-props";
 
 export default function ModelDebugPanel({ anchors }: { anchors: { id: string; name: string; model?: ModelConfig }[] }) {
   const diagnostics = useSyncExternalStore(subscribeModelDiagnostics, getModelDiagnostics, getModelDiagnostics);
-  const files = new Set([...Object.keys(diagnostics), ...anchors.flatMap((anchor) => anchor.model ? [anchor.model.file] : [])]);
+  const files = new Set([...Object.keys(diagnostics), ...anchors.flatMap((anchor) => anchor.model ? [anchor.model.url] : [])]);
   return <section className="mb-6 select-text">
     <h2 className="mb-2 font-semibold">3D models ({files.size})</h2>
     {files.size === 0 ? <p className="text-muted-foreground">No models assigned or loaded.</p> : <ul className="space-y-2">
       {[...files].map((file) => {
         const diagnostic = diagnostics[file];
-        const names = anchors.filter((anchor) => anchor.model?.file === file).map((anchor) => anchor.name);
+        const names = anchors.filter((anchor) => anchor.model?.url === file).map((anchor) => anchor.name);
         return <li key={file} className="rounded-md border border-border bg-card p-2 font-mono text-xs break-all">
           <div>file: {file}</div>
           <div>anchors: {names.join(", ") || "—"}</div>

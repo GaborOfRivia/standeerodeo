@@ -12,16 +12,16 @@ export default function ModelProp({ token, model, floorY, interactive, onSelect,
   onSelect: (id: string) => void;
   affectedColor?: string | undefined;
 }) {
-  const [loaded, setLoaded] = useState<{ file: string; sizeFt: number; object: THREE.Group } | null>(null);
+  const [loaded, setLoaded] = useState<{ url: string; sizeFt: number; object: THREE.Group } | null>(null);
   useEffect(() => {
     let active = true;
-    const resource = acquireModel(model.file);
+    const resource = acquireModel(model.url);
     void resource.promise.then((source) => {
-      if (active) setLoaded({ file: model.file, sizeFt: model.sizeFt, object: createModelInstance(source, model.sizeFt) });
+      if (active) setLoaded({ url: model.url, sizeFt: model.sizeFt, object: createModelInstance(source, model.sizeFt) });
     }).catch(() => { if (active) setLoaded(null); });
     return () => { active = false; resource.release(); };
-  }, [model.file, model.sizeFt]);
-  const object = loaded?.file === model.file && loaded.sizeFt === model.sizeFt ? loaded.object : null;
+  }, [model.url, model.sizeFt]);
+  const object = loaded?.url === model.url && loaded.sizeFt === model.sizeFt ? loaded.object : null;
   const size = model.sizeFt / 5;
   return (
     <group position={[token.x, floorY, token.z]} onClick={(event) => {

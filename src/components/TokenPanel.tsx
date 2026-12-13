@@ -169,6 +169,7 @@ export default function TokenPanel({
           tokenId={token.id}
           model={token.model}
           canEdit={canEdit && busy === null}
+          isGm={canEdit}
         />
       )}
       {!token.model && (

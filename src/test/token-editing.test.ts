@@ -96,7 +96,7 @@ describe("token editing", () => {
   });
 
   it("stores the model rotation, size and height in standee/model for a GM PROP anchor", async () => {
-    const model = { file: "/models/barrel.glb", rotationDeg: 359, sizeFt: 10, heightFt: 2.5 };
+    const model = { url: "/models/barrel.glb", rotationDeg: 359, sizeFt: 10, heightFt: 2.5 };
     await setTokenModel("prop-1", model);
     const item = {
       layer: "PROP",
@@ -110,7 +110,7 @@ describe("token editing", () => {
   it("prevents players from assigning or removing models", async () => {
     api.role = "PLAYER";
     await expect(
-      setTokenModel("prop", { file: "/models/barrel.obj", rotationDeg: 0, sizeFt: 5, heightFt: 0 }),
+      setTokenModel("prop", { url: "/models/barrel.obj", rotationDeg: 0, sizeFt: 5, heightFt: 0 }),
     ).rejects.toThrow("Only the GM");
     await expect(removeTokenModel("prop")).rejects.toThrow("Only the GM");
     expect(api.updateItems).not.toHaveBeenCalled();
