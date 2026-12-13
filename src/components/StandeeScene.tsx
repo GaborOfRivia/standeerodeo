@@ -779,7 +779,7 @@ function OldWoodTable({
         instance.scale.setScalar(uniformScale);
         instance.position.set(
           -center.x * uniformScale,
-          -bounds.min.y * uniformScale,
+          -bounds.max.y * uniformScale,
           -center.z * uniformScale,
         );
         instance.traverse((node) => {
@@ -788,8 +788,7 @@ function OldWoodTable({
             node.receiveShadow = true;
           }
         });
-        const surfaceY = (bounds.max.y - bounds.min.y) * uniformScale;
-        onSurfaceY(surfaceY);
+        onSurfaceY(0);
         setObject(instance);
       })
       .catch(() => {
