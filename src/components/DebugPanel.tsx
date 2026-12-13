@@ -388,7 +388,7 @@ export default function DebugPanel() {
           <div className="mb-6 space-y-2">
             <div className="rounded-md border border-border bg-card p-2 font-mono text-xs select-text">
               <div>
-                wall items (PATH on FOG): {data.wallItemCount} · segments: {data.wallSegmentCount}
+                wall items (FOG PATH + WALL): {data.wallItemCount} · segments: {data.wallSegmentCount}
               </div>
             </div>
             {data.doorSamples.length === 0 ? (

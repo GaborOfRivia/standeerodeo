@@ -1,4 +1,4 @@
-import { Command, type Item, type Path } from "@owlbear-rodeo/sdk";
+import { Command, type Item, type Path, type Wall } from "@owlbear-rodeo/sdk";
 
 export type WallSegment = {
   id: string;
@@ -55,7 +55,7 @@ function conic(a: Point, control: Point, end: Point, weight: number, t: number):
   ];
 }
 
-function transformPathPoint(point: Point, item: Path, dpi: number): Point {
+function transformPathPoint(point: Point, item: Item, dpi: number): Point {
   const sx = item.scale?.x ?? 1;
   const sy = item.scale?.y ?? 1;
   const radians = ((item.rotation ?? 0) * Math.PI) / 180;
@@ -286,4 +286,54 @@ export function buildFogBlockingSegments(items: Item[], rawDpi: number): WallSeg
 /** Converts FOG PATH items into area-effect blockers; open doors are gaps and closed doors block to 85% height. */
 export function buildFogLineOfEffectSegments(items: Item[], rawDpi: number): WallSegment[] {
   return buildFogSegments(items, rawDpi, "effect");
+}
+
+function getNativeWallItems(items: Item[]): Wall[] {
+  const fogPathIds = new Set(
+    items
+      .filter(
+        (item): item is Path =>
+          item.type === "PATH" && item.layer === "FOG" && item.visible !== false,
+      )
+      .map((item) => item.id),
+  );
+  return items.filter(
+    (item): item is Wall =>
+      item.type === "WALL" &&
+      item.visible !== false &&
+      (!item.attachedTo || !fogPathIds.has(item.attachedTo)),
+  );
+}
+
+function buildNativeWallSegments(items: Item[], rawDpi: number, blockingOnly: boolean): WallSegment[] {
+  const dpi = Number.isFinite(rawDpi) && rawDpi > 0 ? rawDpi : 150;
+  const segments: WallSegment[] = [];
+
+  for (const item of getNativeWallItems(items)) {
+    if (blockingOnly && !item.blocking) continue;
+    for (let index = 1; index < item.points.length; index++) {
+      const previous = item.points[index - 1]!;
+      const current = item.points[index]!;
+      if (![previous.x, previous.y, current.x, current.y].every(Number.isFinite)) continue;
+      const start = transformPathPoint([previous.x, previous.y], item, dpi);
+      const end = transformPathPoint([current.x, current.y], item, dpi);
+      if (distance(start, end) < 1e-8) continue;
+      segments.push({
+        id: item.id,
+        name: item.name || "Wall",
+        start,
+        end,
+      });
+    }
+  }
+
+  return segments;
+}
+
+export function buildWallItemSegments(items: Item[], rawDpi: number): WallSegment[] {
+  return buildNativeWallSegments(items, rawDpi, false);
+}
+
+export function buildBlockingWallItemSegments(items: Item[], rawDpi: number): WallSegment[] {
+  return buildNativeWallSegments(items, rawDpi, true);
 }

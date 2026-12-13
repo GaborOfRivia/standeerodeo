@@ -3,6 +3,8 @@ import {
   buildFogBlockingSegments,
   buildFogLineOfEffectSegments,
   buildFogPathSegments,
+  buildBlockingWallItemSegments,
+  buildWallItemSegments,
 } from "./wall-geometry";
 import OBR, { obrReady } from "./obr-sdk";
 import {
@@ -513,20 +515,53 @@ export function buildSceneFromItems(items: Item[], rawDpi: number): SceneData {
   const walls = wallItems.flatMap((item) =>
     mapWallSegments(buildFogPathSegments([item], dpi), item),
   );
+  const nativeWallSegments = buildWallItemSegments(items, dpi);
   const visionWalls = wallItems.flatMap((item) =>
     mapWallSegments(buildFogBlockingSegments([item], dpi), item),
   );
+  const nativeBlockingSegments = buildBlockingWallItemSegments(items, dpi);
   const effectWalls = wallItems.flatMap((item) =>
     mapWallSegments(buildFogLineOfEffectSegments([item], dpi), item),
   );
+  const nativeWallIds = new Set(nativeWallSegments.map((segment) => segment.id));
 
   return {
     tokens,
     maps,
-    walls,
-    visionWalls,
-    effectWalls,
-    wallItemCount: wallItems.length,
+    walls: [...walls, ...nativeWallSegments.map((segment) => ({
+      id: segment.id,
+      name: segment.name,
+      x1: segment.start[0],
+      z1: segment.start[1],
+      x2: segment.end[0],
+      z2: segment.end[1],
+      overrides: {},
+    }))],
+    visionWalls: [
+      ...visionWalls,
+      ...nativeBlockingSegments.map((segment) => ({
+        id: segment.id,
+        name: segment.name,
+        x1: segment.start[0],
+        z1: segment.start[1],
+        x2: segment.end[0],
+        z2: segment.end[1],
+        overrides: {},
+      })),
+    ],
+    effectWalls: [
+      ...effectWalls,
+      ...nativeBlockingSegments.map((segment) => ({
+        id: segment.id,
+        name: segment.name,
+        x1: segment.start[0],
+        z1: segment.start[1],
+        x2: segment.end[0],
+        z2: segment.end[1],
+        overrides: {},
+      })),
+    ],
+    wallItemCount: wallItems.length + nativeWallIds.size,
     grid: computeSceneGrid(tokens, maps),
     source: "owlbear",
   };

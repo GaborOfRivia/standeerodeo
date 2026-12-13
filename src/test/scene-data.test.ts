@@ -136,6 +136,58 @@ describe("scene-data", () => {
     ]);
   });
 
+  it("converts manually drawn WALL items with their item transform", () => {
+    const wall = {
+      id: "manual-wall",
+      type: "WALL",
+      name: "Manual wall",
+      visible: true,
+      layer: "FOG",
+      points: [{ x: 0, y: 0 }, { x: 150, y: 0 }],
+      position: { x: 150, y: 300 },
+      rotation: 90,
+      scale: { x: 2, y: 1 },
+      blocking: true,
+      metadata: {},
+    } as unknown as Item;
+
+    const scene = buildSceneFromItems([wall], 150);
+
+    expect(scene.walls).toHaveLength(1);
+    expect(scene.walls[0]).toMatchObject({
+      id: "manual-wall",
+      name: "Manual wall",
+      x1: 1,
+      z1: 2,
+      x2: 1,
+      z2: 4,
+    });
+    expect(scene.visionWalls).toHaveLength(1);
+    expect(scene.effectWalls).toHaveLength(1);
+  });
+
+  it("renders non-blocking WALL items without adding them to blockers", () => {
+    const wall = {
+      id: "decorative-wall",
+      type: "WALL",
+      name: "Decorative wall",
+      visible: true,
+      layer: "FOG",
+      points: [{ x: 0, y: 0 }, { x: 150, y: 0 }],
+      position: { x: 0, y: 0 },
+      rotation: 0,
+      scale: { x: 1, y: 1 },
+      blocking: false,
+      metadata: {},
+    } as unknown as Item;
+
+    const scene = buildSceneFromItems([wall], 150);
+
+    expect(scene.walls).toHaveLength(1);
+    expect(scene.visionWalls).toHaveLength(0);
+    expect(scene.effectWalls).toHaveLength(0);
+  });
+
   it("includes closed Dynamic Fog door spans in the player vision blockers", () => {
     const wall = {
       id: "wall-with-door",
