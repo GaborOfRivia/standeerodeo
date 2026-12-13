@@ -1,1 +1,7 @@
-[]
+[
+  {
+    "name": "wooden table",
+    "file": "/models/wooden_table.glb",
+    "defaultSizeFt": 5
+  }
+]
