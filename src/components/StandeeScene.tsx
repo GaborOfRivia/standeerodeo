@@ -1009,6 +1009,7 @@ function WallMesh({
   const geometry = useMemo(() => {
     const segments: THREE.BufferGeometry[] = [];
     for (const seg of walls) {
+      if (seg.isDoor) continue;
       const dx = seg.x2 - seg.x1;
       const dz = seg.z2 - seg.z1;
       const len = Math.hypot(dx, dz);
@@ -1059,16 +1060,50 @@ function WallMesh({
   useEffect(() => () => geometry?.dispose(), [geometry]);
 
   const heightCells = appearance.heightFt / FEET_PER_CELL;
-  if (!geometry || heightCells <= 0) return null;
+  const doorHeight = heightCells * profileHeightRatio;
+  if ((!geometry && !walls.some((wall) => wall.isDoor)) || heightCells <= 0) return null;
 
   return (
-    <mesh
-      geometry={geometry}
-      material={material}
-      position-y={baseY}
-      scale={[1, heightCells, 1]}
-      renderOrder={5}
-    />
+    <>
+      {geometry && (
+        <mesh
+          geometry={geometry}
+          material={material}
+          position-y={baseY}
+          scale={[1, heightCells, 1]}
+          renderOrder={5}
+        />
+      )}
+      {walls.filter((wall) => wall.isDoor).map((door, index) => {
+        const dx = door.x2 - door.x1;
+        const dz = door.z2 - door.z1;
+        const length = Math.hypot(dx, dz);
+        if (length < 1e-4) return null;
+        return (
+          <mesh
+            key={`${door.id}:door:${index}`}
+            position={[
+              (door.x1 + door.x2) / 2,
+              baseY + doorHeight / 2,
+              (door.z1 + door.z2) / 2,
+            ]}
+            rotation-y={-Math.atan2(dz, dx)}
+            castShadow
+            receiveShadow
+            renderOrder={6}
+          >
+            <boxGeometry
+              args={[length + appearance.thickness, doorHeight, Math.max(0.06, appearance.thickness * 0.8)]}
+            />
+            <meshStandardMaterial
+              color={texture ? "#a98763" : "#67452d"}
+              map={texture ?? undefined}
+              roughness={0.9}
+            />
+          </mesh>
+        );
+      })}
+    </>
   );
 }
 

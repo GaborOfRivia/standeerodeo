@@ -71,7 +71,7 @@ describe("buildFogPathSegments", () => {
   });
 
 
-  it("leaves a gap for official Dynamic Fog door arc-distance metadata", () => {
+  it("renders a closed Dynamic Fog door in its wall opening", () => {
     const item = pathItem(
       [[0, 0, 0], [1, 300, 0]],
       {
@@ -89,9 +89,33 @@ describe("buildFogPathSegments", () => {
 
     const segments = buildFogPathSegments([item], 150);
 
-    expect(segments).toHaveLength(2);
+    expect(segments).toHaveLength(3);
     expect(segments[0]).toMatchObject({ start: [1, 2], end: [1.5, 2] });
-    expect(segments[1]).toMatchObject({ start: [2.5, 2], end: [3, 2] });
+    expect(segments[1]).toMatchObject({
+      start: [1.5, 2],
+      end: [2.5, 2],
+      isDoor: true,
+    });
+    expect(segments[2]).toMatchObject({ start: [2.5, 2], end: [3, 2] });
+  });
+
+  it("leaves an open Dynamic Fog door as an unobstructed visual gap", () => {
+    const item = pathItem(
+      [[0, 0, 0], [1, 300, 0]],
+      {
+        metadata: {
+          "rodeo.owlbear.dynamic-fog/doors": [
+            {
+              open: true,
+              start: { index: 0, distance: 75 },
+              end: { index: 0, distance: 225 },
+            },
+          ],
+        },
+      },
+    );
+
+    expect(buildFogPathSegments([item], 150)).toHaveLength(2);
   });
 
   it("keeps closed doors solid for line of sight and leaves open doors unblocked", () => {
