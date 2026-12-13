@@ -7,8 +7,12 @@
     "dev": "vite dev",
     "prebuild": "node scripts/generate-model-index.mjs",
     "build": "vite build",
+    "postbuild": "node scripts/prepare-cloudflare-assets.mjs",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
+    "cf:login": "wrangler login",
+    "cf:preview": "npm run build && wrangler dev --config .output/server/wrangler.json",
+    "cf:deploy": "npm run build && wrangler deploy --config .output/server/wrangler.json",
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
@@ -104,6 +108,7 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.73.0",
     "vite": "8.1.7",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "wrangler": "^4.173.1"
   }
 }

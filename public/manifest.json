@@ -1,6 +1,6 @@
 {
   "name": "Standee Tabletop 3D",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "manifest_version": 1,
   "author": "Standee Tabletop",
   "description": "View your scene's tokens as 3D paper standees with height lines.",
@@ -8,7 +8,7 @@
   "action": {
     "title": "3D Standees",
     "icon": "/extension-icon-v1.png",
-    "popover": "/index.html",
+    "popover": "/",
     "width": 480,
     "height": 520
   }

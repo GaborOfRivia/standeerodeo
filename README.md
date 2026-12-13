@@ -38,3 +38,15 @@ cd <repository-name>
 bun install
 bun run dev
 ```
+
+## Deploy to Cloudflare
+
+The Cloudflare Worker serves the app and adds the CORS headers Owlbear Rodeo needs for the manifest and extension icon.
+
+1. Install dependencies with `npm ci`.
+2. Copy `.env.example` to `.env.local` and set the Supabase values if model uploads should remain enabled. These are build-time, client-visible values; never put a Supabase service-role key here.
+3. Run `npm run cf:login` and authenticate with the Cloudflare account that should own the Worker.
+4. Test locally with `npm run cf:preview`.
+5. Deploy with `npm run cf:deploy`.
+
+After deployment, add `https://<worker-name>.<account-subdomain>.workers.dev/manifest.json` in Owlbear Rodeo. Check that the manifest response includes `Access-Control-Allow-Origin: *` before adding it. Supabase model storage remains a separate service and still needs its existing bucket and policies.

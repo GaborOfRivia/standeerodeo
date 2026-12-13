@@ -22,7 +22,10 @@ export default defineConfig({
         name: "browser-events",
         enforce: "pre",
         resolveId(id) {
-          if (this.environment?.config.consumer === "client" && (id === "events" || id === "node:events")) {
+          if (
+            this.environment?.config.consumer === "client" &&
+            (id === "events" || id === "node:events")
+          ) {
             return browserEvents;
           }
           return undefined;
@@ -30,6 +33,14 @@ export default defineConfig({
       },
     ],
     build: { sourcemap: true },
+  },
+  nitro: {
+    publicAssets: [
+      {
+        dir: "public",
+        ignore: ["public/manifest.json", "public/extension-icon-v1.png"],
+      },
+    ],
   },
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).

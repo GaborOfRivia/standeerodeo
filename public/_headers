@@ -1,2 +1,5 @@
-/*
+/manifest.json
+  Access-Control-Allow-Origin: *
+
+/extension-icon-v1.png
   Access-Control-Allow-Origin: *
