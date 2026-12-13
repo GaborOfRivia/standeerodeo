@@ -290,7 +290,7 @@ function Standee({
         <Line
           points={[
             [0, shadowY, 0],
-            [0, elevation, 0],
+            [0, shadowY + elevation, 0],
           ]}
           color="#2b2118"
           lineWidth={1.5}
@@ -299,7 +299,7 @@ function Standee({
           gapSize={0.08}
         />
       )}
-      <group ref={card} position-y={elevation + standeeHeight / 2}>
+      <group ref={card} position-y={shadowY + elevation + standeeHeight / 2}>
         <mesh>
           <planeGeometry args={[w, standeeHeight]} />
           <meshStandardMaterial
@@ -775,7 +775,9 @@ function OldWoodTable({
         if (!Number.isFinite(longest) || longest <= 0) return;
 
         const horizontalScale = tableSize / longest;
-        const verticalScale = horizontalScale * 0.12;
+        const modelHeight = size.y;
+        const desiredSurfaceHeight = 0.58;
+        const verticalScale = desiredSurfaceHeight / modelHeight;
         const center = bounds.getCenter(new THREE.Vector3());
         instance.scale.set(horizontalScale, verticalScale, horizontalScale);
         instance.position.set(
@@ -789,7 +791,7 @@ function OldWoodTable({
             node.receiveShadow = true;
           }
         });
-        const surfaceY = -0.02 + (bounds.max.y - bounds.min.y) * verticalScale;
+        const surfaceY = (bounds.max.y - bounds.min.y) * verticalScale;
         onSurfaceY(surfaceY);
         setObject(instance);
       })
@@ -803,7 +805,7 @@ function OldWoodTable({
   }, [modelUrl, tableSize, onSurfaceY]);
 
   return (
-    <group position={[centerX, -0.02, centerZ]}>
+    <group position={[centerX, 0, centerZ]}>
       {object ? <primitive object={object} dispose={null} /> : null}
     </group>
   );
