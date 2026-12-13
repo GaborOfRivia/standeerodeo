@@ -861,7 +861,7 @@ function CameraRig({
     lastSource.current = source;
     lastFocusCenter.current = focusCenter;
     animating.current = true;
-    const d = 14;
+    const d = 22;
     const offset = topDown ? [0, d * 1.3, 0.001] : [0, d * Math.SQRT1_2, d * Math.SQRT1_2];
     desiredCamera.current.set(
       desiredTarget.current.x + (offset[0] ?? 0),
@@ -1738,7 +1738,7 @@ export default function StandeeScene() {
           panSpeed={0.8}
           screenSpacePanning={false}
           minDistance={4}
-          maxDistance={Math.max(40, grid.size * 1.5)}
+          maxDistance={Math.max(80, grid.size * 2.5)}
           maxPolarAngle={Math.PI / 2.1}
           touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }}
         />
